@@ -515,39 +515,72 @@ function netGetText(url) {
   });
 }
 
+/* 只看跳转地址的轻量探测：releases/latest 会 302 到 /releases/tag/vX.Y.Z */
+const UPD_LATEST_PAGE = 'https://github.com/' + UPD_REPO + '/releases/latest';
+function netProbe(url) {
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, method: 'GET', redirect: 'manual' });
+    req.setHeader('User-Agent', UPD_UA);
+    req.on('response', (res) => {
+      const loc = String(res.headers.location || '');
+      try { res.destroy(); } catch (e) {}
+      resolve({ status: res.statusCode, location: loc });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/* 包名是确定的：W-IUI-app-<版本>.zip，所以不必依赖 API 的 assets 列表 */
+function updAssetOf(ver) {
+  const name = 'W-IUI-app-' + ver + '.zip';
+  return { name: name, size: 0, url: 'https://github.com/' + UPD_REPO + '/releases/download/v' + ver + '/' + name };
+}
+
 async function updateCheck() {
   const current = app.getVersion();
   updState = { state: 'checking', progress: 0, version: '' };
   updSend({ state: 'checking', progress: 0 });
   try {
-    const r = await netGetText(UPD_API);
-    if (r.status === 404) {
-      updState = { state: 'idle', progress: 0, version: current };
-      return { ok: false, current, err: '仓库还没有发布过版本' };
+    let rel = null, apiErr = '';
+    try {
+      const r = await netGetText(UPD_API);
+      if (r.status === 200) { try { rel = JSON.parse(r.text || '{}') || {}; } catch (e) { rel = null; } }
+      else apiErr = (r.status === 404) ? '仓库还没有发布过版本' : ('检查失败：HTTP ' + r.status);
+    } catch (e) { apiErr = '网络不可用：' + ((e && e.message) || String(e)); }
+
+    let tag = '', latest = '', notes = '', page = '', publishedAt = '', asset = null;
+    if (rel) {
+      tag = String(rel.tag_name || '').trim();
+      latest = tag.replace(/^v/i, '');
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const hit = assets.find((a) => UPD_ASSET_RE.test(String((a && a.name) || ''))) || null;
+      notes = String(rel.body || '').slice(0, 4000);
+      publishedAt = rel.published_at || '';
+      page = rel.html_url || ('https://github.com/' + UPD_REPO + '/releases');
+      asset = hit ? { name: hit.name, size: hit.size || 0, url: hit.browser_download_url } : null;
     }
-    if (r.status !== 200) {
-      updState = { state: 'idle', progress: 0, version: current };
-      return { ok: false, current, err: '检查失败：HTTP ' + r.status };
+    /* API 匿名请求会被限流（403）：改看 releases/latest 的跳转地址，不吃接口限额也不需要 token */
+    if (!latest) {
+      try {
+        const pr = await netProbe(UPD_LATEST_PAGE);
+        const m = /\/releases\/tag\/(v?[0-9][\w.\-]*)/i.exec(pr.location || '');
+        if (m) {
+          tag = m[1].charAt(0).toLowerCase() === 'v' ? m[1] : ('v' + m[1]);
+          latest = tag.replace(/^v/i, '');
+          asset = updAssetOf(latest);
+          page = UPD_LATEST_PAGE;
+          publishedAt = '';
+        }
+      } catch (e) {}
+      if (!latest) {
+        updState = { state: 'idle', progress: 0, version: current };
+        return { ok: false, current, err: apiErr || '检查失败' };
+      }
     }
-    let rel = {};
-    try { rel = JSON.parse(r.text || '{}') || {}; } catch (e) { rel = {}; }
-    const tag = String(rel.tag_name || '').trim();
-    const latest = tag.replace(/^v/i, '');
-    const assets = Array.isArray(rel.assets) ? rel.assets : [];
-    const hit = assets.find((a) => UPD_ASSET_RE.test(String((a && a.name) || ''))) || null;
     const hasUpdate = !!latest && verCmp(latest, current) > 0;
     updState = { state: 'idle', progress: 0, version: latest || current };
-    return {
-      ok: true,
-      current,
-      latest,
-      tag,
-      hasUpdate,
-      notes: String(rel.body || '').slice(0, 4000),
-      publishedAt: rel.published_at || '',
-      page: rel.html_url || ('https://github.com/' + UPD_REPO + '/releases'),
-      asset: hit ? { name: hit.name, size: hit.size || 0, url: hit.browser_download_url } : null
-    };
+    return { ok: true, current, latest, tag, hasUpdate, notes, publishedAt, page, asset };
   } catch (e) {
     updState = { state: 'idle', progress: 0, version: current };
     return { ok: false, current, err: '网络不可用：' + ((e && e.message) || String(e)) };
