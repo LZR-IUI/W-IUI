@@ -1,0 +1,768 @@
+'use strict';
+
+const { app, BrowserWindow, shell, ipcMain, session, clipboard, nativeImage, dialog, Menu, screen, net } = require('electron');
+const path = require('path');
+const os = require('os');
+const fs = require('fs');
+const { execFile } = require('child_process');
+
+// 单实例锁：避免重复开多个窗口
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+let mainWindow = null;
+
+function createWindow() {
+  const WIN_BAR_H = 34;
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 640,
+    backgroundColor: '#ffffff',
+    show: false,
+    /* 无原生菜单栏；标题栏并入页面（纯白一体化），右上保留系统最小化/最大化/关闭 */
+    autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#ffffff',
+      symbolColor: '#333333',
+      height: WIN_BAR_H
+    },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+  mainWindow.setMenuBarVisibility(false);
+
+  let revealed = false;
+  function revealWindow() {
+    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+    revealed = true;
+    /* 窗口落在所有屏幕之外（异常坐标）时拉回主屏中央 */
+    try {
+      const b = mainWindow.getBounds();
+      const inside = screen.getAllDisplays().some((d) => {
+        const a = d.workArea;
+        return b.x + b.width > a.x + 40 && b.x < a.x + a.width - 40 &&
+          b.y + b.height > a.y + 40 && b.y < a.y + a.height - 40;
+      });
+      if (!inside) mainWindow.center();
+    } catch (e) {}
+    mainWindow.show();
+    mainWindow.focus();
+  }
+
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  mainWindow.once('ready-to-show', revealWindow);
+  /* 兜底：个别环境下无边框窗口的 ready-to-show 不稳定，超时仍未显示就直接显示 */
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isVisible()) revealWindow();
+  }, 900);
+
+  // 外部链接交给系统浏览器打开（与手机端 shouldOverrideUrlLoading 行为一致）
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) {
+      shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+/* ---------------- 媒体 / 设备权限 ---------------- */
+function registerPermissions() {
+  const allow = ['media', 'microphone', 'camera', 'audioCapture', 'videoCapture',
+    'clipboard-read', 'clipboard-sanitized-write', 'fullScreen', 'notifications'];
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(allow.includes(permission));
+  });
+}
+
+/* ---------------- WebDAV 代理（绕开渲染层 CORS，复刻手机端桥接协议） ---------------- */
+async function davRequest({ method, url, user, pass, body }) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000);
+  try {
+    const headers = {};
+    if (user || pass) {
+      const tok = Buffer.from(`${user}:${pass}`, 'utf8').toString('base64');
+      headers.Authorization = `Basic ${tok}`;
+    }
+    headers['User-Agent'] = 'W-IUI-Desktop';
+    const upper = String(method || 'GET').toUpperCase();
+    const init = { method: upper, headers, redirect: 'follow', signal: ctrl.signal };
+    if (upper === 'PUT' || upper === 'POST' || upper === 'PROPFIND') {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      if (body) init.body = body;
+    }
+    const res = await fetch(url, init);
+    let text = '';
+    try { text = await res.text(); } catch (e) { text = ''; }
+    return { ok: res.ok, code: res.status, body: text };
+  } catch (e) {
+    return { ok: false, code: -1, err: (e && e.message) || String(e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- 剪贴板图片 ---------------- */
+function registerIpc() {
+  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.on('app:version-sync', (event) => {
+    event.returnValue = app.getVersion();
+  });
+
+  // WebDAV：返回 { ok, code, body } 或 { ok:false, code:-1, err }
+  ipcMain.handle('dav:request', async (_e, payload) => {
+    return await davRequest(payload || {});
+  });
+
+  // 复制图片到系统剪贴板（dataURL -> 图片）
+  ipcMain.handle('clipboard:write-image', (_e, dataUrl) => {
+    try {
+      if (!dataUrl) return false;
+      const img = nativeImage.createFromDataURL(dataUrl);
+      if (!img || img.isEmpty()) return false;
+      clipboard.writeImage(img);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  });
+
+  // 从系统剪贴板读图片（无图返回空串）
+  ipcMain.handle('clipboard:read-image', () => {
+    try {
+      const img = clipboard.readImage();
+      if (!img || img.isEmpty()) return '';
+      return img.toDataURL();
+    } catch (e) {
+      return '';
+    }
+  });
+}
+
+/* ---------------- 文件收纳（只记路径，不复制、不读内容） ---------------- */
+async function openPathSafely(p) {
+  if (!p) return '路径为空';
+  try {
+    await fs.promises.access(p, fs.constants.F_OK);
+  } catch (e) {
+    return '文件已不在原位置（可能被移动或删除）';
+  }
+  try {
+    const err = await Promise.race([
+      shell.openPath(p),
+      new Promise((resolve) => setTimeout(() => resolve(''), 6000))
+    ]);
+    if (err) return err;
+    return '';
+  } catch (e) {
+    return (e && e.message) || String(e);
+  }
+}
+
+async function statOne(p) {
+  try {
+    const st = await fs.promises.stat(p);
+    return { path: p, ok: st.isFile(), size: st.size, mtime: st.mtimeMs };
+  } catch (e) {
+    return { path: p, ok: false };
+  }
+}
+
+function registerFilesIpc() {
+  // 选文件：返回路径 + 体积/时间（只读元数据，不读文件内容）
+  ipcMain.handle('files:pick', async () => {
+    const r = await dialog.showOpenDialog(mainWindow, {
+      title: '选择要收纳的文件',
+      buttonLabel: '收纳',
+      properties: ['openFile', 'multiSelections']
+    });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) {
+      return { ok: false, canceled: true, files: [] };
+    }
+    const files = [];
+    for (const p of r.filePaths) {
+      const meta = await statOne(p);
+      files.push({
+        path: p,
+        name: path.basename(p),
+        size: meta.ok ? meta.size : 0,
+        mtime: meta.ok ? meta.mtime : 0,
+        ok: meta.ok
+      });
+    }
+    return { ok: true, files };
+  });
+
+  // 批量刷新元数据（校验文件是否还在），同样只读 stat
+  ipcMain.handle('files:stat', async (_e, paths) => {
+    const list = Array.isArray(paths) ? paths.slice(0, 2000) : [];
+    const out = [];
+    for (const p of list) out.push(await statOne(p));
+    return out;
+  });
+
+  // 用系统默认程序打开（先判断存在性，避免 Windows 上对失效路径长时间挂起）
+  ipcMain.handle('files:open', async (_e, p) => {
+    return await openPathSafely(p);
+  });
+
+  // 启动应用栏里的条目：经典应用走快捷方式，商店应用走 shell:AppsFolder
+  ipcMain.handle('files:open-app', async (_e, entry) => {
+    try {
+      const e = entry || {};
+      if (e.appId) {
+        execFile('explorer.exe', ['shell:AppsFolder\\' + e.appId], { windowsHide: true }, () => {});
+        return '';
+      }
+      if (e.lnk) return await openPathSafely(e.lnk);
+      return '缺少应用路径';
+    } catch (err) {
+      return (err && err.message) || String(err);
+    }
+  });
+
+  // 在资源管理器中定位（不打开文件）
+  ipcMain.handle('files:reveal', async (_e, p) => {
+    try {
+      if (!p) return false;
+      await fs.promises.access(path.dirname(p), fs.constants.F_OK);
+      shell.showItemInFolder(p);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  });
+
+  // 搜索电脑里的应用：只读开始菜单/桌面上的快捷方式，取名字 + 图标，不运行任何程序
+  ipcMain.handle('files:apps', async () => {
+    try {
+      return await scanApps();
+    } catch (e) {
+      return { ok: false, err: (e && e.message) || String(e), apps: [] };
+    }
+  });
+}
+
+/* ---------------- 应用快捷方式扫描（只读，不执行） ---------------- */
+function appScanDirs() {
+  const dirs = [];
+  const env = process.env;
+  if (env.ProgramData) dirs.push(path.join(env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
+  if (env.APPDATA) dirs.push(path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
+  if (env.PUBLIC) dirs.push(path.join(env.PUBLIC, 'Desktop'));
+  if (env.USERPROFILE) dirs.push(path.join(env.USERPROFILE, 'Desktop'));
+  return dirs.filter(Boolean);
+}
+
+async function walkLinks(dir, out, depth) {
+  if (depth > 7 || out.length > 1200) return;
+  let ents;
+  try {
+    ents = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch (e) {
+    return;
+  }
+  for (const d of ents) {
+    const full = path.join(dir, d.name);
+    if (d.isDirectory()) {
+      await walkLinks(full, out, depth + 1);
+    } else if (/\.(lnk|url)$/i.test(d.name)) {
+      out.push(full);
+    }
+  }
+}
+
+function cleanAppName(n) {
+  return String(n || '')
+    .replace(/\.(lnk|url)$/i, '')
+    .replace(/\s*[-—]\s*快捷方式\s*$/, '')
+    .replace(/\s*-\s*Shortcut\s*$/i, '')
+    .trim();
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  const runners = new Array(Math.min(limit, items.length)).fill(0).map(async () => {
+    while (i < items.length) {
+      const idx = i++;
+      try { out[idx] = await fn(items[idx], idx); } catch (e) { out[idx] = null; }
+    }
+  });
+  await Promise.all(runners);
+  return out;
+}
+
+/* 开始菜单里所有能在「所有应用」看到的条目（含商店/UWP 应用）：
+   经典应用此处通常是 .lnk 的名字，商店应用只有 AppID。 */
+function listStartApps() {
+  return new Promise((resolve) => {
+    const script = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' +
+      'Get-StartApps | ForEach-Object { $_.Name + "`t" + $_.AppID }';
+    try {
+      execFile('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        { timeout: 12000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) return resolve([]);
+          const out = [];
+          String(stdout).split(/\r?\n/).forEach((line) => {
+            const i = line.indexOf('\t');
+            if (i <= 0) return;
+            const name = line.slice(0, i).trim();
+            const appId = line.slice(i + 1).trim();
+            if (name && appId) out.push({ name, appId });
+          });
+          resolve(out);
+        });
+    } catch (e) {
+      resolve([]);
+    }
+  });
+}
+
+function appNameKey(n) {
+  return String(n || '').toLowerCase().replace(/\s+/g, '').replace(/[（(].*?[)）]/g, '');
+}
+
+async function scanApps() {
+  const links = [];
+  for (const d of appScanDirs()) await walkLinks(d, links, 0);
+  /* 同名快捷方式（不同目录各放一份）只留一条 */
+  const seen = new Set();
+  const uniq = [];
+  for (const p of links) {
+    const key = cleanAppName(path.basename(p)).toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniq.push(p);
+  }
+  const apps = await mapLimit(uniq.slice(0, 400), 6, async (p) => {
+    let target = '';
+    if (/\.lnk$/i.test(p)) {
+      try { target = (shell.readShortcutLink(p) || {}).target || ''; } catch (e) { target = ''; }
+    }
+    return {
+      name: cleanAppName(path.basename(p)),
+      lnk: p,
+      appId: '',
+      target,
+      icon: ''
+    };
+  });
+  const list = apps.filter((x) => x && x.lnk);
+
+  /* 图标：Electron 的 getFileIcon 在本机上对 exe 只返回通用白纸图标，
+     所以改成一次性把目标 exe 交给系统 ExtractAssociatedIcon 批量取真实图标 */
+  const exes = [];
+  const exeSeen = new Set();
+  list.forEach((a) => {
+    if (!a.target) return;
+    const k = a.target.toLowerCase();
+    if (exeSeen.has(k)) return;
+    exeSeen.add(k);
+    exes.push(a.target);
+  });
+  const iconMap = await extractIcons(exes);
+  const iconOf = async (q) => {
+    try {
+      const img = await app.getFileIcon(q, { size: 'large' });
+      if (img && !img.isEmpty()) return img.toDataURL();
+    } catch (e) {}
+    return '';
+  };
+  for (const a of list) {
+    /* iconMap 用下标做键，避免中文路径在 powershell 往返时编码错位 */
+    const idx = a.target ? exes.findIndex((x) => x.toLowerCase() === a.target.toLowerCase()) : -1;
+    const hit = idx >= 0 ? (iconMap[String(idx)] || '') : '';
+    a.icon = hit || await iconOf(a.lnk);
+  }
+
+  /* 再用「所有应用」清单补齐：商店应用没有 .lnk，只有 AppID；
+     经典应用这里会出现重名，按名字去重只留带图标的那条 */
+  const extra = await listStartApps();
+  const have = new Set(list.map((a) => appNameKey(a.name)));
+  extra.forEach((x) => {
+    const k = appNameKey(x.name);
+    if (!k || have.has(k)) return;
+    have.add(k);
+    list.push({ name: x.name, lnk: '', appId: x.appId, target: '', icon: '' });
+  });
+
+  list.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  return { ok: true, apps: list };
+}
+
+/* 批量取 exe 真实图标：一个 powershell 进程处理全部，输出 {"路径":"data:image/png;base64,..."} */
+function extractIcons(paths) {
+  return new Promise((resolve) => {
+    if (!paths || !paths.length) return resolve({});
+    const tmp = path.join(os.tmpdir(), 'w-iui-icons-' + Date.now() + '.json');
+    let child = null;
+    const cleanup = () => { try { fs.unlinkSync(tmp); } catch (e) {} };
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(paths), 'utf8');
+    } catch (e) {
+      return resolve({});
+    }
+    const script = [
+      'Add-Type -AssemblyName System.Drawing',
+      "$ps = Get-Content -LiteralPath '" + tmp.replace(/'/g, "''") + "' -Raw -Encoding UTF8 | ConvertFrom-Json",
+      '$out = @{}',
+      'for ($i = 0; $i -lt @($ps).Count; $i++) {',
+      '  $p = @($ps)[$i]',
+      '  try {',
+      '    if ($p -and (Test-Path -LiteralPath $p)) {',
+      '      $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($p)',
+      '      if ($ico) {',
+      '        $bmp = $ico.ToBitmap()',
+      '        $ms = New-Object System.IO.MemoryStream',
+      '        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)',
+      "        $out[[string]$i] = 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray())",
+      '        $ms.Dispose(); $bmp.Dispose(); $ico.Dispose()',
+      '      }',
+      '    }',
+      '  } catch {}',
+      '}',
+      '$out | ConvertTo-Json -Compress'
+    ].join('\n');
+    try {
+      child = execFile('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        { timeout: 25000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+        (err, stdout) => {
+          cleanup();
+          if (err || !stdout) return resolve({});
+          try {
+            const obj = JSON.parse(stdout);
+            resolve(obj && typeof obj === 'object' ? obj : {});
+          } catch (e) {
+            resolve({});
+          }
+        });
+    } catch (e) {
+      cleanup();
+      resolve({});
+    }
+  });
+}
+
+/* ---------------- 自动更新：GitHub Releases + 免安装就地覆盖 ----------------
+ * 不生成安装包：Release 里放一个只含源码（package.json / electron / renderer）的
+ * W-IUI-app-<版本>.zip，下载后解压覆盖正在运行的 app 目录再重启。
+ * 覆盖目标是 app.getAppPath()：正式安装时是 resources\app，开发时是工程目录。
+ */
+const UPD_REPO = 'LZR-IUI/W-IUI';
+const UPD_API = 'https://api.github.com/repos/' + UPD_REPO + '/releases/latest';
+const UPD_ASSET_RE = /^W-IUI-app-.*\.zip$/i;
+const UPD_UA = 'W-IUI-Desktop-Updater';
+
+let updState = { state: 'idle', progress: 0, version: '' };
+let updCache = null;
+
+function updSend(payload) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update:progress', payload);
+    }
+  } catch (e) {}
+}
+
+function verParts(v) {
+  return String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+}
+function verCmp(a, b) {
+  const A = verParts(a), B = verParts(b);
+  for (let i = 0; i < 3; i++) {
+    const x = A[i] || 0, y = B[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+/* 走 Electron net：自动跟随系统代理设置 */
+function netGetText(url) {
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, method: 'GET', redirect: 'follow' });
+    req.setHeader('User-Agent', UPD_UA);
+    req.setHeader('Accept', 'application/vnd.github+json');
+    const chunks = [];
+    let size = 0;
+    req.on('response', (res) => {
+      res.on('data', (c) => {
+        if (size < 8 * 1024 * 1024) { chunks.push(Buffer.from(c)); size += c.length; }
+      });
+      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', (e) => reject(e));
+    req.end();
+  });
+}
+
+async function updateCheck() {
+  const current = app.getVersion();
+  updState = { state: 'checking', progress: 0, version: '' };
+  updSend({ state: 'checking', progress: 0 });
+  try {
+    const r = await netGetText(UPD_API);
+    if (r.status === 404) {
+      updState = { state: 'idle', progress: 0, version: current };
+      return { ok: false, current, err: '仓库还没有发布过版本' };
+    }
+    if (r.status !== 200) {
+      updState = { state: 'idle', progress: 0, version: current };
+      return { ok: false, current, err: '检查失败：HTTP ' + r.status };
+    }
+    let rel = {};
+    try { rel = JSON.parse(r.text || '{}') || {}; } catch (e) { rel = {}; }
+    const tag = String(rel.tag_name || '').trim();
+    const latest = tag.replace(/^v/i, '');
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const hit = assets.find((a) => UPD_ASSET_RE.test(String((a && a.name) || ''))) || null;
+    const hasUpdate = !!latest && verCmp(latest, current) > 0;
+    updState = { state: 'idle', progress: 0, version: latest || current };
+    return {
+      ok: true,
+      current,
+      latest,
+      tag,
+      hasUpdate,
+      notes: String(rel.body || '').slice(0, 4000),
+      publishedAt: rel.published_at || '',
+      page: rel.html_url || ('https://github.com/' + UPD_REPO + '/releases'),
+      asset: hit ? { name: hit.name, size: hit.size || 0, url: hit.browser_download_url } : null
+    };
+  } catch (e) {
+    updState = { state: 'idle', progress: 0, version: current };
+    return { ok: false, current, err: '网络不可用：' + ((e && e.message) || String(e)) };
+  }
+}
+
+/* github.com 在部分网络（含国内宽带）直连不通，按顺序试原链 + 公共加速镜像 */
+const UPD_MIRRORS = ['https://gh-proxy.com/', 'https://ghproxy.net/'];
+
+function updUrls(url) {
+  const list = [url];
+  if (/^https:\/\/github\.com\//i.test(url)) {
+    UPD_MIRRORS.forEach((m) => list.push(m + url));
+  }
+  return list;
+}
+
+function downloadOnce(url, zip, sizeHint) {
+  return new Promise((resolve) => {
+    let out = null;
+    try {
+      out = fs.createWriteStream(zip);
+    } catch (e) {
+      return resolve({ ok: false, err: '无法写入临时文件' });
+    }
+    let done = false;
+    let got = 0;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      try { out.destroy(); } catch (e) {}
+      resolve(r);
+    };
+    const req = net.request({ url, method: 'GET', redirect: 'follow' });
+    req.setHeader('User-Agent', UPD_UA);
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) {
+        try { res.destroy(); } catch (e) {}
+        return finish({ ok: false, err: 'HTTP ' + res.statusCode });
+      }
+      const total = Number(res.headers['content-length'] || sizeHint || 0);
+      let lastTick = 0;
+      res.on('data', (chunk) => {
+        const buf = Buffer.from(chunk);
+        got += buf.length;
+        out.write(buf);
+        const now = Date.now();
+        if (now - lastTick > 200) {
+          lastTick = now;
+          const p = total ? Math.max(1, Math.min(99, Math.round((got / total) * 100))) : 0;
+          updState = { state: 'downloading', progress: p, version: '' };
+          updSend({ state: 'downloading', progress: p });
+        }
+      });
+      res.on('error', (e) => finish({ ok: false, err: (e && e.message) || '连接中断' }));
+      res.on('end', () => {
+        out.end(() => finish({ ok: true, size: got }));
+      });
+    });
+    req.on('error', (e) => finish({ ok: false, err: '连接失败：' + ((e && e.message) || String(e)) }));
+    req.end();
+  });
+}
+
+async function updateDownload(asset) {
+  if (!asset || !asset.url) return { ok: false, err: '这个版本没有提供更新包' };
+  let dir = '';
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w-iui-upd-'));
+  } catch (e) {
+    return { ok: false, err: '无法创建临时目录' };
+  }
+  const zip = path.join(dir, String(asset.name || 'W-IUI-app.zip').replace(/[\\/:*?"<>|]/g, '_'));
+  const urls = updUrls(asset.url);
+  const fails = [];
+  for (let i = 0; i < urls.length; i++) {
+    updState = { state: 'downloading', progress: i === 0 ? 1 : 0, version: '' };
+    updSend({ state: 'downloading', progress: i === 0 ? 1 : 0 });
+    const r = await downloadOnce(urls[i], zip, asset.size);
+    if (r.ok && r.size > 1024) {
+      updState = { state: 'ready', progress: 100, version: '' };
+      updSend({ state: 'ready', progress: 100 });
+      updCache = { zip, dir };
+      return { ok: true, zip, size: r.size, via: urls[i].slice(0, 32) };
+    }
+    fails.push(r.err || '内容为空');
+    try { fs.rmSync(zip, { force: true }); } catch (e) {}
+  }
+  updState = { state: 'idle', progress: 0, version: '' };
+  return { ok: false, err: '下载失败：' + fails.join(' / ') };
+}
+
+function runPowershell(script, timeout) {
+  return new Promise((resolve) => {
+    try {
+      execFile('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        { timeout: timeout || 120000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+        (err, stdout, stderr) => resolve({ err, out: String(stdout || ''), errText: String(stderr || '') }));
+    } catch (e) {
+      resolve({ err: e, out: '', errText: '' });
+    }
+  });
+}
+
+async function updateApply() {
+  if (!updCache || !updCache.zip || !fs.existsSync(updCache.zip)) {
+    return { ok: false, err: '更新包不在了，请重新下载' };
+  }
+  const appDir = app.getAppPath();
+  const payload = path.join(updCache.dir, 'payload');
+  updState = { state: 'applying', progress: 100, version: '' };
+  updSend({ state: 'applying', progress: 100 });
+
+  try { fs.rmSync(payload, { recursive: true, force: true }); } catch (e) {}
+
+  /* 1) 解压（payload 里就是 package.json / electron / renderer 三样） */
+  const unzip = [
+    '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8',
+    'Expand-Archive -LiteralPath ' + "'" + updCache.zip.replace(/'/g, "''") + "'" +
+      ' -DestinationPath ' + "'" + payload.replace(/'/g, "''") + "'" + ' -Force',
+    'Write-Output "UNZIP-OK"'
+  ].join('\n');
+  const r1 = await runPowershell(unzip, 120000);
+  if (r1.err || r1.out.indexOf('UNZIP-OK') < 0) {
+    updState = { state: 'idle', progress: 0, version: '' };
+    return { ok: false, err: '解压失败：' + (r1.errText || r1.out || (r1.err && r1.err.message) || '') };
+  }
+  if (!fs.existsSync(path.join(payload, 'package.json')) ||
+      !fs.existsSync(path.join(payload, 'electron', 'main.js')) ||
+      !fs.existsSync(path.join(payload, 'renderer', 'index.html'))) {
+    updState = { state: 'idle', progress: 0, version: '' };
+    return { ok: false, err: '更新包内容不完整，已放弃本次更新' };
+  }
+
+  /* 2) 先备份当前版本（zip 放上一级目录，出问题可还原） */
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const bak = path.join(path.dirname(appDir), 'app-backup-' + app.getVersion() + '-' + stamp + '.zip');
+  const backup = [
+    '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8',
+    'if (Test-Path -LiteralPath ' + "'" + bak.replace(/'/g, "''") + "'" + ') { Remove-Item -LiteralPath ' +
+      "'" + bak.replace(/'/g, "''") + "'" + ' -Force }',
+    'Compress-Archive -Path ' + "'" + path.join(appDir, '*').replace(/'/g, "''") + "'" +
+      ' -DestinationPath ' + "'" + bak.replace(/'/g, "''") + "'" + ' -CompressionLevel Optimal',
+    'Write-Output "BAK-OK"'
+  ].join('\n');
+  const r2 = await runPowershell(backup, 180000);
+  const backedUp = !r2.err && r2.out.indexOf('BAK-OK') >= 0;
+
+  /* 3) 覆盖：robocopy /MIR，镜像整个 app 目录 */
+  const r3 = await new Promise((resolve) => {
+    execFile('robocopy', [payload, appDir, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/R:2', '/W:1'],
+      { timeout: 180000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout) => {
+        const code = err && typeof err.code === 'number' ? err.code : 0;
+        resolve({ code, out: String(stdout || '') });
+      });
+  });
+  /* robocopy 退出码 0~7 都是成功，>=8 才是失败 */
+  if (r3.code >= 8) {
+    updState = { state: 'idle', progress: 0, version: '' };
+    return {
+      ok: false,
+      err: '替换文件失败（robocopy ' + r3.code + '）' + (backedUp ? '，旧版本已备份到 ' + bak : '')
+    };
+  }
+
+  updState = { state: 'done', progress: 100, version: '' };
+  updSend({ state: 'done', progress: 100 });
+  /* 4) 重启进新版本 */
+  setTimeout(() => {
+    try {
+      app.relaunch();
+      app.exit(0);
+    } catch (e) {
+      try { app.relaunch(); } catch (_) {}
+    }
+  }, 800);
+  return { ok: true, restarting: true, backup: backedUp ? bak : '', target: appDir };
+}
+
+function registerUpdateIpc() {
+  ipcMain.handle('update:check', () => updateCheck());
+  ipcMain.handle('update:download', (_e, asset) => updateDownload(asset));
+  ipcMain.handle('update:apply', () => updateApply());
+  ipcMain.handle('update:state', () => updState);
+  ipcMain.handle('update:repo', () => UPD_REPO);
+  ipcMain.handle('update:open', (_e, url) => {
+    try {
+      if (/^https:\/\/github\.com\//.test(String(url || ''))) shell.openExternal(url);
+    } catch (e) {}
+  });
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.whenReady().then(() => {
+  /* 彻底去掉原生菜单（File/Edit/View/Window/Help 那一排） */
+  Menu.setApplicationMenu(null);
+  registerPermissions();
+  registerIpc();
+  registerFilesIpc();
+  registerUpdateIpc();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

@@ -1,0 +1,44 @@
+name: release
+
+# 打 tag（v1.0.4 这种）即自动：打免安装更新包 → 建 Release → 上传资产
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: 取源码
+        uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: 打更新包
+        shell: pwsh
+        run: |
+          ./tools/make-update-zip.ps1 -OutDir dist-release
+          Get-ChildItem dist-release
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: W-IUI 桌面端 v${{ steps.ver.outputs.version }}
+          body: |
+            W-IUI 桌面端 v${{ steps.ver.outputs.version }}
+
+            免安装更新：应用内「设置 → 检查更新」下载并覆盖，无需重新安装。
+            更新包 `W-IUI-app-${{ steps.ver.outputs.version }}.zip` 解压后即 `resources\app` 的内容。
+          files: dist-release/W-IUI-app-*.zip
+          fail_on_unmatched_files: true

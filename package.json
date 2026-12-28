@@ -1,0 +1,49 @@
+{
+  "name": "w-iui-desktop",
+  "productName": "W-IUI",
+  "version": "1.0.3",
+  "description": "随手记 Windows 桌面端（Electron 移植，业务页面复用手机端单文件 SPA）",
+  "main": "electron/main.js",
+  "author": "IUI",
+  "license": "proprietary",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LZR-IUI/W-IUI.git"
+  },
+  "homepage": "https://github.com/LZR-IUI/W-IUI",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "build": "electron-builder --win nsis",
+    "build:dir": "electron-builder --win dir"
+  },
+  "devDependencies": {
+    "electron": "^31.7.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.iui.suishouji.desktop",
+    "productName": "W-IUI",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "renderer/**/*",
+      "resources/**/*"
+    ],
+    "artifactName": "W-IUI-Setup-${version}.${ext}",
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "shortcutName": "W-IUI",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
