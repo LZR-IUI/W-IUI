@@ -501,7 +501,7 @@ function netGetText(url) {
   return new Promise((resolve, reject) => {
     const req = net.request({ url, method: 'GET', redirect: 'follow' });
     req.setHeader('User-Agent', UPD_UA);
-    req.setHeader('Accept', 'application/vnd.github+json');
+    req.setHeader('Accept', 'application/vnd.github+json, text/html;q=0.9, */*;q=0.8');
     const chunks = [];
     let size = 0;
     req.on('response', (res) => {
@@ -517,19 +517,6 @@ function netGetText(url) {
 
 /* 只看跳转地址的轻量探测：releases/latest 会 302 到 /releases/tag/vX.Y.Z */
 const UPD_LATEST_PAGE = 'https://github.com/' + UPD_REPO + '/releases/latest';
-function netProbe(url) {
-  return new Promise((resolve, reject) => {
-    const req = net.request({ url, method: 'GET', redirect: 'manual' });
-    req.setHeader('User-Agent', UPD_UA);
-    req.on('response', (res) => {
-      const loc = String(res.headers.location || '');
-      try { res.destroy(); } catch (e) {}
-      resolve({ status: res.statusCode, location: loc });
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
 
 /* 包名是确定的：W-IUI-app-<版本>.zip，所以不必依赖 API 的 assets 列表 */
 function updAssetOf(ver) {
@@ -560,11 +547,11 @@ async function updateCheck() {
       page = rel.html_url || ('https://github.com/' + UPD_REPO + '/releases');
       asset = hit ? { name: hit.name, size: hit.size || 0, url: hit.browser_download_url } : null;
     }
-    /* API 匿名请求会被限流（403）：改看 releases/latest 的跳转地址，不吃接口限额也不需要 token */
+    /* API 匿名请求会被限流（403）：改看 releases/latest 页面，不吃接口限额也不需要 token */
     if (!latest) {
       try {
-        const pr = await netProbe(UPD_LATEST_PAGE);
-        const m = /\/releases\/tag\/(v?[0-9][\w.\-]*)/i.exec(pr.location || '');
+        const pr = await netGetText(UPD_LATEST_PAGE);
+        const m = /\/releases\/tag\/(v?[0-9][\w.\-]*)/i.exec(pr.text || '');
         if (m) {
           tag = m[1].charAt(0).toLowerCase() === 'v' ? m[1] : ('v' + m[1]);
           latest = tag.replace(/^v/i, '');
