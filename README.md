@@ -80,6 +80,8 @@ npm run build
 - 实现：主进程 `electron/main.js` 的 `update:check / update:download / update:apply`
   1. `GET https://api.github.com/repos/LZR-IUI/W-IUI/releases/latest`
   2. 找资产 `W-IUI-app-<版本>.zip`（走 Electron `net`，自动跟随系统代理）
+  2.1 API 匿名请求被限流（403）时，自动改看 `https://github.com/LZR-IUI/W-IUI/releases/latest` 的页面，
+      从跳转后的 `/releases/tag/vX.Y.Z` 取最新版本，再按固定命名拼出资产地址——不需要 token，也不吃接口限额
   3. 下载时依次尝试 GitHub 原链 → `gh-proxy.com` → `ghproxy.net`（国内直连 github.com 经常不通，镜像只用于下载资产）
   3. 下载到临时目录 → `Expand-Archive` → 校验 `package.json / electron/main.js / renderer/index.html` 齐全
   4. 先把当前 app 目录备份成 `app-backup-<旧版本>-<时间戳>.zip`（放在 app 的同级目录，出问题可直接还原）
