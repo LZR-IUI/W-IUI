@@ -75,10 +75,10 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
-  /* 界面缩放：加载完成后再落一次（导航会重置 zoom），并在用户改过窗口尺寸时记住 */
-  const z0 = prefs.autoFit ? fitZoomFor(dsp) : 1;
+  /* 界面缩放：加载完成后再落一次（导航会重置 zoom），并在用户改过窗口尺寸时记住。
+   * 用 effectiveZoom()，这样上一次手动锁的百分比（如 115%）重启后照样生效 */
   mainWindow.webContents.on('did-finish-load', () => {
-    try { mainWindow.webContents.setZoomFactor(z0); } catch (e) {}
+    try { mainWindow.webContents.setZoomFactor(effectiveZoom()); } catch (e) {}
   });
 
   let saveTimer = 0;
@@ -877,7 +877,7 @@ function winPrefsFile() {
   try { return path.join(app.getPath('userData'), 'win-prefs.json'); } catch (e) { return ''; }
 }
 function readWinPrefs() {
-  const def = { autoFit: true, bounds: null };
+  const def = { autoFit: true, bounds: null, zoom: null };
   try {
     const f = winPrefsFile();
     if (!f) return def;
@@ -885,7 +885,11 @@ function readWinPrefs() {
     if (!o || typeof o !== 'object') return def;
     return {
       autoFit: typeof o.autoFit === 'boolean' ? o.autoFit : def.autoFit,
-      bounds: o.bounds && typeof o.bounds === 'object' ? o.bounds : null
+      bounds: o.bounds && typeof o.bounds === 'object' ? o.bounds : null,
+      /* zoom 为 null 表示「跟随分辨率自动」，数字表示用户手动定过的百分比 */
+      zoom: (typeof o.zoom === 'number' && o.zoom >= 0.6 && o.zoom <= 2)
+        ? Math.round(o.zoom * 100) / 100
+        : null
     };
   } catch (e) { return def; }
 }
@@ -940,6 +944,12 @@ function displayOfWindow() {
   } catch (e) {}
   return screen.getPrimaryDisplay();
 }
+/* 实际生效的缩放：用户手动定过就用手动的，否则跟随分辨率自适应 */
+function effectiveZoom() {
+  const prefs = readWinPrefs();
+  if (prefs.zoom != null) return prefs.zoom;
+  return prefs.autoFit ? fitZoomFor(displayOfWindow()) : 1;
+}
 /* 把「适配结果」真正应用到窗口：窗口尺寸 + 界面缩放 */
 function applyFit() {
   if (!mainWindow || mainWindow.isDestroyed()) return fitInfo();
@@ -960,7 +970,7 @@ function applyFit() {
       height: h
     };
   }
-  const z = prefs.autoFit ? fitZoomFor(d) : 1;
+  const z = effectiveZoom();
   try {
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     mainWindow.setBounds(b);
@@ -972,7 +982,7 @@ function fitInfo() {
   const d = displayOfWindow();
   const a = d.workAreaSize;
   const prefs = readWinPrefs();
-  let zoom = prefs.autoFit ? fitZoomFor(d) : 1;
+  let zoom = prefs.zoom != null ? prefs.zoom : (prefs.autoFit ? fitZoomFor(d) : 1);
   try {
     if (mainWindow && !mainWindow.isDestroyed()) zoom = mainWindow.webContents.getZoomFactor();
   } catch (e) {}
@@ -985,6 +995,9 @@ function fitInfo() {
     pxH: d.size.height,
     scale: Math.round((d.scaleFactor || 1) * 100) / 100,
     zoom: Math.round(zoom * 100) / 100,
+    /* zoomAuto=true 表示跟着分辨率走，false 表示用户手动锁了百分比 */
+    zoomAuto: prefs.zoom == null,
+    autoZoom: Math.round(fitZoomFor(d) * 100) / 100,
     suggestZoom: Math.round(fitZoomFor(d) * 100) / 100
   };
 }
@@ -1031,6 +1044,19 @@ function registerAppIpc() {
   ipcMain.handle('win:refit', () => {
     writeWinPrefs({ bounds: null });
     applyFit();
+    return fitInfo();
+  });
+  /* 手动设界面缩放：传数字即锁定百分比（0.6~2.0），传 null 回到「跟随分辨率自动」 */
+  ipcMain.handle('win:set-zoom', (_e, v) => {
+    let zoom = null;
+    if (typeof v === 'number' && isFinite(v)) {
+      zoom = Math.min(2, Math.max(0.6, Math.round(v * 100) / 100));
+    }
+    writeWinPrefs({ zoom });
+    const z = effectiveZoom();
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setZoomFactor(z);
+    } catch (e) {}
     return fitInfo();
   });
 }

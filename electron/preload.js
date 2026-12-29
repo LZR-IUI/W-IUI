@@ -132,7 +132,9 @@ contextBridge.exposeInMainWorld('__appBridge', {
   /* 分辨率自适应：读当前状态 / 开关 / 手动重新适配一次 */
   fitInfo: () => ipcRenderer.invoke('win:fit-info'),
   setAutoFit: (on) => ipcRenderer.invoke('win:set-autofit', !!on),
-  refit: () => ipcRenderer.invoke('win:refit')
+  refit: () => ipcRenderer.invoke('win:refit'),
+  /* 手动定界面缩放百分比：数字=锁定，null=回到自动 */
+  setZoom: (v) => ipcRenderer.invoke('win:set-zoom', typeof v === 'number' ? v : null)
 });
 
 /**
