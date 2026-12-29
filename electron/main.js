@@ -1,10 +1,21 @@
 'use strict';
 
-const { app, BrowserWindow, shell, ipcMain, session, clipboard, nativeImage, dialog, Menu, screen, net } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, session, clipboard, nativeImage, dialog, Menu, screen, net, Tray, protocol } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const os = require('os');
 const fs = require('fs');
 const { execFile } = require('child_process');
+
+/* 「医 · 穴位」的解剖层 GLB 走自定义协议读本地文件：
+   file:// 页面里 fetch 读不了本地二进制，协议流式读取既不占内存也不用改 webSecurity */
+const ACU_SCHEME = 'wiiasset';
+try {
+  protocol.registerSchemesAsPrivileged([{
+    scheme: ACU_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true }
+  }]);
+} catch (e) {}
 
 // 单实例锁：避免重复开多个窗口
 const gotLock = app.requestSingleInstanceLock();
@@ -13,6 +24,49 @@ if (!gotLock) {
 }
 
 let mainWindow = null;
+let appTray = null;
+let quitting = false;      // 真正退出（托盘「退出」/系统关机）时才置 true，否则点关闭只是收进托盘
+
+/* ---------------- 托盘常驻：点关闭缩到托盘，点托盘图标再出来 ---------------- */
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) { createWindow(); return; }
+  try {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  } catch (e) {}
+}
+
+function trayIcon() {
+  const p = path.join(__dirname, '..', 'build', 'icon.png');
+  try {
+    const img = nativeImage.createFromPath(p);
+    if (!img.isEmpty()) return img.resize({ width: 32, height: 32 });
+  } catch (e) {}
+  return nativeImage.createEmpty();
+}
+
+function createTray() {
+  if (appTray && !appTray.isDestroyed()) return appTray;
+  try {
+    appTray = new Tray(trayIcon());
+    appTray.setToolTip('W-IUI · 记事本（关闭窗口后在此常驻）');
+    appTray.setContextMenu(Menu.buildFromTemplate([
+      { label: '打开 W-IUI', click: () => showMainWindow() },
+      { type: 'separator' },
+      {
+        label: '退出 W-IUI',
+        click: () => { quitting = true; app.quit(); }
+      }
+    ]));
+    /* Windows：单击 / 双击托盘图标都唤回主窗口 */
+    appTray.on('click', () => showMainWindow());
+    appTray.on('double-click', () => showMainWindow());
+  } catch (e) {
+    appTray = null;
+  }
+  return appTray;
+}
 
 function createWindow() {
   const WIN_BAR_H = 34;
@@ -108,6 +162,18 @@ function createWindow() {
       return { action: 'deny' };
     }
     return { action: 'allow' };
+  });
+
+  /* 点右上角关闭：不退出，直接收进托盘（托盘菜单里才有「退出」） */
+  mainWindow.on('close', (e) => {
+    if (quitting) return;
+    try {
+      e.preventDefault();
+      /* 收起来之前先把正在编辑的笔记/速记落盘，避免再点「退出」时丢内容 */
+      try { mainWindow.webContents.send('app:flush'); } catch (err) {}
+      mainWindow.hide();
+      createTray();
+    } catch (err) {}
   });
 
   mainWindow.on('closed', () => {
@@ -1015,6 +1081,11 @@ function watchDisplays() {
 }
 
 function registerAppIpc() {
+  /* 托盘状态自检：是否有托盘图标、主窗口是否显示 */
+  ipcMain.handle('app:tray-state', () => ({
+    tray: !!(appTray && !appTray.isDestroyed()),
+    visible: !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible())
+  }));
   ipcMain.handle('app:autostart', (_e, enable) => {
     if (typeof enable === 'boolean') {
       try {
@@ -1062,15 +1133,33 @@ function registerAppIpc() {
 }
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  }
+  /* 已经收进托盘（隐藏）时，再点一次快捷方式/启动器也要能唤回窗口 */
+  showMainWindow();
 });
+
+/* wiiasset://acu361/<相对路径> → renderer/acu361/ 下的只读文件（解剖层 GLB） */
+function registerAcuAssetProtocol() {
+  const base = path.join(__dirname, '..', 'renderer', 'acu361');
+  try {
+    protocol.handle(ACU_SCHEME, async (req) => {
+      try {
+        const u = new URL(req.url);
+        const rel = decodeURIComponent((u.hostname || '') + (u.pathname || ''));
+        const fp = path.normalize(path.join(base, rel));
+        if (!fp.startsWith(path.normalize(base))) return new Response('forbidden', { status: 403 });
+        if (!fs.existsSync(fp)) return new Response('not found', { status: 404 });
+        return await net.fetch(pathToFileURL(fp).toString());
+      } catch (e) {
+        return new Response('error: ' + (e && e.message), { status: 500 });
+      }
+    });
+  } catch (e) {}
+}
 
 app.whenReady().then(() => {
   /* 彻底去掉原生菜单（File/Edit/View/Window/Help 那一排） */
   Menu.setApplicationMenu(null);
+  registerAcuAssetProtocol();
   registerPermissions();
   registerIpc();
   registerFilesIpc();
@@ -1078,12 +1167,32 @@ app.whenReady().then(() => {
   registerAppIpc();
   watchDisplays();
   createWindow();
+  /* 托盘常驻：启动就建好，点关闭窗口只是收进托盘 */
+  createTray();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else showMainWindow();
   });
 });
 
+let flushedOnQuit = false;
+app.on('before-quit', (e) => {
+  quitting = true;
+  /* 第一次真正退出：先给页面 250ms 把正在编辑的内容存好，再退 */
+  if (!flushedOnQuit && mainWindow && !mainWindow.isDestroyed()) {
+    flushedOnQuit = true;
+    try { mainWindow.webContents.send('app:flush'); } catch (err) {}
+    e.preventDefault();
+    setTimeout(() => { app.quit(); }, 250);
+  }
+});
+app.on('will-quit', () => {
+  try { if (appTray && !appTray.isDestroyed()) appTray.destroy(); } catch (e) {}
+  appTray = null;
+});
+
 app.on('window-all-closed', () => {
+  /* 有托盘常驻时窗口被隐藏而不是销毁；真到这一步说明用户在托盘里选了「退出」 */
   if (process.platform !== 'darwin') app.quit();
 });

@@ -2488,3 +2488,138 @@ body.desk #view-money .mh-sub > span{ white-space: nowrap; }
   border-top:1px solid rgba(120,126,118,.16);
   font-size:11.5px; color:#8a8f96;
 }
+/* ==========================================================================
+ * 医 · 穴位（观穴 GuanXue 开源模型）：侧栏一级界面，铺满主区
+ * ========================================================================== */
+#view-acupoint{
+  position:absolute; inset:0;
+  padding:0 !important;
+  overflow:hidden;
+}
+#view-acupoint.on{ display:flex; flex-direction:column; }
+#view-acupoint .acu-wrap{
+  flex:1; min-height:0;
+  display:flex; flex-direction:column; gap:8px;
+  padding:10px 18px 12px;
+}
+#view-acupoint .acu-head{ flex:none; }
+#view-acupoint .acu-focus{
+  margin-left:auto; border:0; background:none; cursor:pointer;
+  font-size:12.5px; color:#3f7a5c; padding:2px 8px; border-radius:8px;
+}
+#view-acupoint .acu-focus:hover{ background:#eef5f0; }
+
+#view-acupoint .acu-top{ flex:none; position:relative; }
+#view-acupoint .acu-q{
+  width:100%; height:38px; padding:0 13px;
+  border:1px solid #e3eae7; border-radius:11px; background:#fff;
+  font-size:13.5px; color:#22322c; outline:none;
+}
+#view-acupoint .acu-q:focus{ border-color:#bcd7c9; box-shadow:0 0 0 3px rgba(63,122,92,.08); }
+#view-acupoint .acu-res{
+  display:none; position:absolute; left:0; right:0; top:calc(100% + 6px);
+  z-index:12; background:#fff; border:1px solid #e6ecea; border-radius:12px;
+  box-shadow:0 14px 30px rgba(16,40,30,.12); max-height:260px; overflow:auto;
+}
+#view-acupoint .acu-res.on{ display:block; }
+#view-acupoint .acu-res button{
+  display:flex; align-items:center; gap:8px; width:100%;
+  padding:8px 13px; border:0; background:none; text-align:left;
+  font-size:13px; color:#26352f; cursor:pointer;
+}
+#view-acupoint .acu-res button:hover{ background:#f3f8f5; }
+#view-acupoint .acu-res button[disabled]{ color:#9aa8a2; cursor:default; }
+#view-acupoint .acu-res b{ font-weight:600; }
+#view-acupoint .acu-r-code{ font-size:11px; color:#3f7a5c; font-family:ui-monospace,monospace; }
+#view-acupoint .acu-r-mer{ margin-left:auto; font-size:11px; color:#96a39d; }
+
+#view-acupoint .acu-chips{
+  flex:none; display:flex; align-items:center; gap:6px;
+  overflow-x:auto; overflow-y:hidden; padding-bottom:2px;
+}
+#view-acupoint .acu-chips::-webkit-scrollbar{ height:6px; }
+#view-acupoint .acu-chip{
+  flex:none; height:29px; padding:0 11px; display:inline-flex; align-items:center; gap:5px;
+  border:1px solid #e3eae7; border-radius:999px; background:#fff;
+  font-size:12.5px; color:#42544c; cursor:pointer; white-space:nowrap;
+}
+#view-acupoint .acu-chip .n{ font-size:10.5px; color:#9aa8a2; }
+#view-acupoint .acu-chip:hover{ border-color:#cfdcd5; }
+#view-acupoint .acu-chip.on{ background:#eef5f0; border-color:#bcd7c9; color:#2c5a45; }
+#view-acupoint .acu-chip.on .n{ color:#4a7a62; }
+
+#view-acupoint .acu-main{ flex:1; min-height:0; display:flex; gap:10px; }
+#view-acupoint .acu-list{
+  flex:none; width:218px; min-height:0; overflow-y:auto;
+  border:1px solid #e9eeec; border-radius:12px; background:#fff;
+}
+#view-acupoint .acu-row{
+  display:flex; align-items:center; gap:6px; width:100%;
+  padding:7px 10px; border:0; border-bottom:1px solid #f2f6f4;
+  background:none; cursor:pointer; text-align:left;
+  font-size:13px; color:#2a3a33;
+}
+#view-acupoint .acu-row:hover{ background:#f6faf8; }
+#view-acupoint .acu-row.on{ background:#eef5f0; }
+#view-acupoint .acu-row .nm{ font-weight:500; }
+#view-acupoint .acu-row.nov .nm{ color:#94a29b; font-weight:400; }
+#view-acupoint .acu-row .cd{
+  font-size:10.5px; color:#a3b0aa; font-family:ui-monospace,monospace;
+}
+#view-acupoint .acu-row .mr{ margin-left:auto; font-size:11px; color:#8b9a93; }
+#view-acupoint .acu-row .dot{ font-size:8px; color:#3f7a5c; line-height:1; }
+#view-acupoint .acu-row .dot.no{ color:#d7dfda; }
+#view-acupoint .acu-list-empty{
+  padding:18px 12px; font-size:12.5px; color:#9aa8a2; text-align:center;
+}
+
+#view-acupoint .acu-stage{
+  position:relative; flex:1; min-height:0;
+  border-radius:12px; overflow:hidden;
+  background:radial-gradient(ellipse at 50% 42%, #0e2430 0%, #050a0f 75%);
+}
+#view-acupoint .acu-stage acupoint-3d-atlas{
+  display:block; width:100%; height:100%;
+}
+#view-acupoint .acu-load{
+  position:absolute; inset:0; display:grid; place-items:center;
+  color:#cfe6ea; font-size:13px; letter-spacing:.02em;
+}
+#view-acupoint .acu-load[hidden]{ display:none; }
+
+#view-acupoint .acu-info{
+  flex:none; min-height:56px; max-height:96px; overflow:auto;
+  padding:9px 12px;
+  border:1px solid #e9eeec; border-radius:11px; background:#fbfdfc;
+  font-size:12.5px; color:#2f3f38; line-height:1.6;
+}
+#view-acupoint .acu-info-empty{ color:#8d9a94; }
+#view-acupoint .acu-i-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+#view-acupoint .acu-i-head b{ font-size:14.5px; color:#1f2f28; }
+#view-acupoint .acu-i-code{ font-family:ui-monospace,monospace; font-size:11.5px; color:#3f7a5c; }
+#view-acupoint .acu-i-pin{ font-size:11.5px; color:#8d9a94; }
+#view-acupoint .acu-i-nov{
+  font-size:11px; color:#b08a5a; background:#fbf3e8;
+  border-radius:999px; padding:1px 8px;
+}
+#view-acupoint .acu-i-mer{
+  margin-left:auto; font-size:11px; color:#4a6b5b;
+  background:#eef5f0; border-radius:999px; padding:2px 9px;
+}
+#view-acupoint .acu-i-loc{ margin-top:2px; color:#43524c; }
+#view-acupoint .acu-i-renji{ margin-top:2px; color:#6b7a72; font-size:12px; }
+#view-acupoint .acu-cr{ flex:none; font-size:10.5px; color:#a4b0aa; text-align:right; }
+
+#view-acupoint .acu-list.chan .acu-row .mr{ display:none; }
+
+/* 穴位页头部：正面/背面/聚焦按钮成一小组，靠右 */
+#view-acupoint .acu-views{ display:flex; align-items:center; gap:2px; margin-left:auto; }
+#view-acupoint .acu-views .acu-focus{ margin-left:0; }
+
+/* 穴位页：解剖层开关条 */
+#view-acupoint .acu-layers{ display:flex; align-items:center; gap:6px; flex:none; overflow-x:auto; padding-bottom:2px; }
+#view-acupoint .acu-lg-t{ font-size:11.5px; color:#8a9a92; margin-right:2px; white-space:nowrap; }
+#view-acupoint .acu-lg{ border:1px solid #dde6e1; background:#fff; color:#51705f; border-radius:8px;
+  padding:3px 11px; font-size:12px; cursor:pointer; white-space:nowrap; transition:none; }
+#view-acupoint .acu-lg:hover{ background:#f3f8f4; }
+#view-acupoint .acu-lg.on{ background:#e9f3ec; border-color:#9cc9ae; color:#2f6b4b; font-weight:600; }

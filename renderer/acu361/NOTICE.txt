@@ -1,0 +1,34 @@
+W-IUI ·「医 · 穴位」第三方数据与模型署名
+=========================================
+
+一、穴位坐标与经络走线
+  Acu361：Precise, Expert-Consensus Locations of the 361 WHO Standard Acupoints
+  作者：Yuyue Zhang, Timothy G Reese, Yang He, Michael Zhu
+  单位：Purdue University, Department of Statistics, Human Motion & Molecular Health Lab
+  网址：https://elwyn921.github.io/Acu361/   仓库：https://github.com/Elwyn921/Acu361
+  DOI：https://doi.org/10.5281/zenodo.24448101
+  许可：Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+  使用内容：data/points.json（670 点 / 361 穴）、data/meridians.json（14 经 66 段体表走线）
+  说明：穴位编码、穴位集合与顺序依 WHO《Standard Acupuncture Point Locations in the
+        Western Pacific Region》(2008)；本数据包不转载该标准文字。
+
+二、人体模型
+  Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0
+  Gauthier Kervyn (design, 3D, anatomy), Marcin Zielinski (Python script) and contributors
+  https://github.com/Z-Anatomy/Models-of-human-anatomy
+  BodyParts3D - The Database Center for Life Science - CC-BY-SA 2.1 Japan
+  https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html
+  Mitsuhashi N, Fujieda K, Tamura K, Kawamoto S, Takagi T, Okubo K.
+  BodyParts3D: 3D structure database for anatomical concepts.
+  Nucleic Acids Research 37 (Database issue): D782-D785, 2009. doi:10.1093/nar/gkn613
+  使用内容：data/body/skin.glb（皮肤层，1.29 MB），以 CC BY-SA 4.0 相同许可共享。
+
+三、渲染代码
+  three.js r170 — MIT License — https://threejs.org
+
+四、免责
+  本界面仅供学习与参考，不构成医疗建议，不能代替专业训练或临床诊疗。
+
+本地文件对应关系
+  renderer/acu361/acu361.js    由 tools/_acu361/viewer.js 打包（含 three.js、数据 JSON）
+  renderer/acu361/body.js      skin.glb 的 base64 载体（无需联网读取）

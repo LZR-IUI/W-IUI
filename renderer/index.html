@@ -3419,13 +3419,6 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
         <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
       </button>
     </div>
-    <button class="icon-btn" data-act="openMore" aria-label="更多">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round">
-        <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none"/>
-        <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
-        <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none"/>
-      </svg>
-    </button>
   </header>
 
   <main id="main">
@@ -3645,6 +3638,36 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
       <div id="filesList"></div>
     </section>
 
+    <section class="view" id="view-acupoint">
+      <div class="acu-wrap">
+        <div class="acu-top">
+          <input id="acuQ" class="acu-q" placeholder="找穴位：合谷、足三里、LI4" autocomplete="off" />
+          <div class="acu-res" id="acuRes"></div>
+        </div>
+        <div class="acu-chips" id="acuChips"></div>
+        <div class="acu-layers" id="acuLayers">
+          <span class="acu-lg-t">解剖层</span>
+          <button class="acu-lg on" data-act="acuLayer" data-layer="skin">皮肤</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="bone">骨骼</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="muscle">肌肉</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="organ">内脏</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="vessel">血管</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="nerve">神经</button>
+          <button class="acu-lg" data-act="acuLayer" data-layer="ligament">韧带</button>
+        </div>
+        <div class="acu-main">
+          <div class="acu-list" id="acuList"></div>
+          <div class="acu-stage" id="acuStage">
+            <div class="acu-load" id="acuLoad">3D 人体模型加载中…</div>
+          </div>
+        </div>
+        <div class="acu-info" id="acuInfo">
+          <span class="acu-info-empty">左侧选经络看那一条线上的穴位 · 点名字跳到身上 · 拖拽旋转 · 滚轮缩放</span>
+        </div>
+        <div class="acu-cr">穴位坐标与经络走线：Acu361（CC BY-SA 4.0，Purdue HM&amp;MH Lab）· 人体模型：Z-Anatomy / BodyParts3D（CC BY-SA 4.0 / 2.1 Japan）· 仅供学习参考，不作诊疗依据</div>
+      </div>
+    </section>
+
   </main>
 
   <!-- ===== 底栏 ===== -->
@@ -3682,11 +3705,7 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
       <span class="lb">记账</span>
     </button>
     <div class="nav-group">
-      <div class="nav-title">日历</div>
-      <button class="tab sub" data-tab="calendar">
-        <span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3.2"/><path d="M4 10h16M9 3.6v3.2M15 3.6v3.2"/></svg></span>
-        <span class="lb">日历</span>
-      </button>
+      <div class="nav-title">日程</div>
       <button class="tab sub" data-tab="trip">
         <span class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="7.4" width="14" height="11.4" rx="2.4"/><path d="M9.2 7.4V5.6A1.6 1.6 0 0 1 10.8 4h2.4a1.6 1.6 0 0 1 1.6 1.6v1.8"/><path d="M9.6 18.8v1.6M14.4 18.8v1.6"/></svg></span>
         <span class="lb">出差统计</span>
@@ -3697,6 +3716,13 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
       <button class="tab sub" data-tab="files">
         <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 7.6A2.6 2.6 0 0 1 6.6 5h3.1l2 2.2h6.7A2.6 2.6 0 0 1 21 9.8v7.6A2.6 2.6 0 0 1 18.4 20H6.6A2.6 2.6 0 0 1 4 17.4z"/></svg></span>
         <span class="lb">文件收纳</span>
+      </button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-title">医</div>
+      <button class="tab sub" data-tab="acupoint">
+        <span class="ic"><svg viewBox="0 0 24 24"><path d="M7.6 3.8c2.5 2.3-2.5 4.4 0 6.6s-2.5 4.4 0 6.6"/><path d="M16.2 3.8c-2.5 2.3 2.5 4.4 0 6.6s2.5 4.4 0 6.6"/><circle cx="11.9" cy="8.2" r="1.15"/><circle cx="11.9" cy="16.2" r="1.15"/></svg></span>
+        <span class="lb">穴位</span>
       </button>
     </div>
     <div class="nav-group side-foot">
@@ -4400,7 +4426,7 @@ async function handleFiles(files,target){
 }
 
 /* ================= 视图切换 ================= */
-const TITLES={quick:'速记',todo:'待办',done:'已办',notes:'笔记',money:'记账',calendar:'日历',trip:'出差统计',files:'文件收纳'};
+const TITLES={quick:'速记',todo:'待办',done:'已办',notes:'笔记',money:'记账',calendar:'日历',trip:'出差统计',files:'文件收纳',acupoint:'穴位'};
 let jiSub='quick', yiSub='todo';   // 「记」「事宜」各自停在哪个子页
 function switchTab(name){
   if(name==='done') name='todo';   /* 已办已并入待办右侧栏，不再有独立视图 */
@@ -4412,6 +4438,8 @@ function switchTab(name){
     if(sh&&sh.classList.contains('on')&&sh.classList.contains('set-sheet')) closeSheet();
     const sp=$('#srPop');
     if(sp&&sp.classList.contains('on')&&typeof srClose==='function') srClose();
+    /* 子页（笔记/速记编辑/表格/备份…）开着时点别的菜单：先退回上一层再切，保证「点了就能过去」 */
+    try{ closeLayersOnTabSwitch(); }catch(e){}
   }
   if(name==='quick'||name==='notes') jiSub=name;
   if(name==='todo') yiSub='todo';
@@ -4421,7 +4449,9 @@ function switchTab(name){
   });
   $$('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+name));
   $('#tbTitle').textContent=TITLES[name]||'W-IUI';
-  const tbSearch=$('#tbSearch'); if(tbSearch) tbSearch.classList.toggle('hidden', name==='trip'||name==='files');
+  /* 穴位页是纯 3D 画布，顶栏只留标题，日期那一行去掉 */
+  const tbSubEl=$('#tbSub'); if(tbSubEl) tbSubEl.style.display=(name==='acupoint')?'none':'';
+  const tbSearch=$('#tbSearch'); if(tbSearch) tbSearch.classList.toggle('hidden', name==='trip'||name==='files'||name==='acupoint');
   const fnb=$('#fabNote'); if(fnb) fnb.classList.toggle('on',name==='notes');
   const qfb=$('#qFab'); if(qfb) qfb.classList.toggle('on',name==='quick');
   
@@ -4439,6 +4469,8 @@ function switchTab(name){
   if(name==='calendar') renderCalendar();
   if(name==='trip') renderTrip(true);
   if(name==='files'){ filesCat=''; catEditId=null; appsOpen=[]; appsAddTo=''; appEditId=null; renderApps(); renderFiles(); }
+  /* 医 · 穴位：进这个界面才把 3D 挂上（占 GPU），离开立刻销毁 */
+  if(name==='acupoint'){ try{ acuEnter(); }catch(e){} } else { try{ acuLeave(); }catch(e){} }
   S._tab=name;
   setSubtitle();
   setTimeout(placeFontTool,150);
@@ -4454,6 +4486,28 @@ function closePage(id){
     renderNotes();
   }
   $('#'+id).classList.remove('on'); if(!document.querySelector('.page.on')) document.body.classList.remove('pageopen'); setTimeout(placeFontTool,120);
+}
+
+/* 左侧菜单点了别的界面：先把当前压在最上面的子页/弹层收回到「上一层」，
+ * 否则子页盖在主区上面，点了菜单看着像没反应 */
+function closeLayersOnTabSwitch(){
+  try{ closeCtxMenu(); }catch(e){}
+  try{ if(typeof ntlClose==='function'&&typeof ntlIsOpen==='function'&&ntlIsOpen()) ntlClose(); }catch(e){}
+  try{
+    const sh=$('#sheet');
+    if(sh&&sh.classList.contains('on')&&typeof closeSheet==='function') closeSheet();
+  }catch(e){}
+  const pages=$$('.page.on');
+  for(let i=0;i<pages.length;i++){
+    const id=pages[i].id;
+    try{
+      if(id==='page-note') closePage('page-note');
+      else if(id==='page-memo'){ if(editingMemo&&typeof saveMemoEdit==='function') saveMemoEdit(); else closePage('page-memo'); }
+      else if(id==='page-pad') padClosePad();
+      else if(id==='page-doodle') doCancel();
+      else closePage(id);
+    }catch(e){ try{ closePage(id); }catch(e2){} }
+  }
 }
 
 /* ================= 速记 ================= */
@@ -10151,7 +10205,11 @@ function openMore(){
           <span class="set-ic">∑</span><span class="set-lb">记账</span>
           <span class="set-sub">收支流水与月度统计</span><span class="set-ar">›</span>
         </button>
-        <button class="set-row" data-act="openSheetsPage">
+        <button class="set-row" data-act="openCalendar">
+    <span class="set-ic">▤</span><span class="set-lb">日历</span>
+    <span class="set-sub">按月看标记与出差安排</span><span class="set-ar">›</span>
+    </button>
+    <button class="set-row" data-act="openSheetsPage">
           <span class="set-ic">▦</span><span class="set-lb">表格</span>
           <span class="set-sub">自建表格与计算</span><span class="set-ar">›</span>
         </button>
@@ -10817,6 +10875,14 @@ document.addEventListener('click',function(e){
     } break;
 
     case 'openMore': openMore(); break;
+    /* 日历入口现在放在设置里 */
+    case 'openCalendar': closeSheet(); switchTab('calendar'); break;
+    /* 医 · 穴位 */
+    case 'acuFocus': if(acuView&&acuView.focusSelected){ try{ acuView.focusSelected(); }catch(e){} } break;
+    case 'acuView': if(acuView&&acuView.setView){ try{ acuView.setView(el.dataset.v); }catch(e){} } break;
+    case 'acuLayer': acuToggleLayer(el.dataset.layer, el); break;
+    case 'acuChannel': acuSetChannel(el.dataset.ch); break;
+    case 'acuRow': acuPickRow(el.dataset.code); break;
     case 'openLook': closeSheet(); openLook(); break;
     /* 文件收纳：只在本机记路径，不走同步 */
     case 'filesAdd': filesAdd(); break;
@@ -12237,6 +12303,317 @@ let sideFoldPref=false, sideFoldRegime=null;
 
 
 
+/* ===== 医 · 穴位（侧栏「医」界面）=====
+   数据：Acu361（CC BY-SA 4.0，Purdue HM&MH Lab）361 WHO 标准经穴 / 670 点 / 14 经 66 段体表走向；
+   人体：Z-Anatomy 皮肤层（CC BY-SA 4.0，基于 BodyParts3D CC BY-SA 2.1 Japan）。
+   3D 包约 1MB、模型 1.3MB，第一次进这个界面才拉；离开立刻销毁场景，不留 GPU 占用。 */
+let acuEl=null, acuView=null, acuBundlePromise=null, acuCurPoint=null, acuChannel='', acuReady=false;
+/* 解剖层开关状态（皮肤默认开；其余按需载入 GLB） */
+let acuLayerState={skin:true,bone:false,muscle:false,organ:false,vessel:false,nerve:false,ligament:false};
+
+function acuToggleLayer(id,btn){
+  if(!(id in acuLayerState)) return;
+  acuLayerState[id]=!acuLayerState[id];
+  if(btn) btn.classList.toggle('on', acuLayerState[id]);
+  if(acuView){ try{ acuView.setLayer(id, acuLayerState[id]); }catch(e){} }
+}
+
+/* 十二经络按传统流注顺序，后面补任督与奇穴 */
+const ACU_CHANNELS=[
+  '手太阴肺经','手阳明大肠经','足阳明胃经','足太阴脾经',
+  '手少阴心经','手太阳小肠经','足太阳膀胱经','足少阴肾经',
+  '手厥阴心包经','手少阳三焦经','足少阳胆经','足厥阴肝经',
+  '任脉','督脉','经外奇穴'
+];
+const ACU_SHORT={
+  '手太阴肺经':'肺','手阳明大肠经':'大肠','足阳明胃经':'胃','足太阴脾经':'脾',
+  '手少阴心经':'心','手太阳小肠经':'小肠','足太阳膀胱经':'膀胱','足少阴肾经':'肾',
+  '手厥阴心包经':'心包','手少阳三焦经':'三焦','足少阳胆经':'胆','足厥阴肝经':'肝',
+  '任脉':'任','督脉':'督','经外奇穴':'奇穴'
+};
+
+function acuLoadBundle(){
+  if(window.Acu361&&window.GuanXue) return Promise.resolve(window.GuanXue);
+  if(acuBundlePromise) return acuBundlePromise;
+  acuBundlePromise=new Promise(function(res,rej){
+    /* 人体各解剖层已改成 layers/*.glb 经 wiiasset:// 按需流式读取，不再内联 base64 */
+    const main=document.createElement('script');
+    main.src='acu361/acu361.js';
+    main.onload=function(){
+      if(!window.Acu361||!window.Acu361.data) return rej(new Error('3D 包没有导出数据'));
+      try{ res(acuBuildData()); }catch(e){ rej(e); }
+    };
+    main.onerror=function(){ acuBundlePromise=null; rej(new Error('3D 包加载失败')); };
+    document.head.appendChild(main);
+  });
+  return acuBundlePromise;
+}
+
+/* 模型自带的骨名（英文，Z-Anatomy 命名）→ 中文，给详情条用 */
+function acuBoneZh(name){
+  if(!name) return '';
+  const s=String(name).replace(/\.(l|r)$/i,'');
+  const map={
+    'Body of sternum':'胸骨体','Manubrium of sternum':'胸骨柄','Xiphoid process':'剑突',
+    'Hip bone':'髋骨','Scapula':'肩胛骨','Clavicle':'锁骨','Humerus':'肱骨','Radius':'桡骨','Ulna':'尺骨',
+    'Femur':'股骨','Tibia':'胫骨','Fibula':'腓骨','Patella':'髌骨','Sacrum':'骶骨','Coccyx':'尾骨',
+    'Mandible':'下颌骨','Maxilla':'上颌骨','Hyoid bone':'舌骨','Nasal bone':'鼻骨','Zygomatic bone':'颧骨',
+    'Frontal bone':'额骨','Parietal bone':'顶骨','Temporal bone':'颞骨','Occipital bone':'枕骨',
+    'Atlas (C1)':'寰椎（C1）','Calcaneus':'跟骨','Talus':'距骨','Navicular bone':'足舟骨',
+    'Lunate bone':'月骨','Pisiform bone':'豌豆骨','Trapezium bone':'大多角骨',
+    'Upper first premolar':'上颌第一前磨牙','Upper medial incisor':'上颌中切牙'
+  };
+  if(map[s]) return map[s];
+  const ORD={First:1,Second:2,Third:3,Fourth:4,Fifth:5,Sixth:6,Seventh:7,Eighth:8,Ninth:9,Tenth:10,Eleventh:11,Twelfth:12};
+  let m=s.match(/^(\w+) rib$/);
+  if(m&&ORD[m[1]]) return '第'+ORD[m[1]]+'肋';
+  m=s.match(/^Vertebra ([CTL])(\d+)$/);
+  if(m) return (({C:'颈椎',T:'胸椎',L:'腰椎'})[m[1]])+m[2];
+  m=s.match(/^(First|Second|Third|Fourth|Fifth) (metacarpal|metatarsal) bone$/);
+  if(m) return '第'+ORD[m[1]]+(m[2]==='metacarpal'?'掌骨':'跖骨');
+  m=s.match(/^(Distal|Middle|Proximal) phalanx of (first|second|third|fourth|fifth) finger of (hand|foot)$/);
+  if(m){
+    const seg=({Distal:'远节',Middle:'中节',Proximal:'近节'})[m[1]];
+    const cap=m[2].charAt(0).toUpperCase()+m[2].slice(1);
+    return (m[3]==='hand'?'手':'足')+'第'+ORD[cap]+'指'+seg+'骨';
+  }
+  return s;
+}
+
+/* Acu361 原始数据（英文经名 + 坐标）→ 界面原本用的那套接口（中文经名 + 列表字段） */
+function acuBuildData(){
+  const A=window.Acu361.data;
+  const list=A.points.map(function(p){
+    const ch=A.channels[p.meridian]||{};
+    return {
+      code:p.code, name:p.name_zh, pinyin:p.name_pinyin,
+      meridian:ch.full||p.meridian, channel:p.meridian,
+      order:p.index, side:p.side, pos:p.pos, modeled:true,
+      location:(p.nearest_bone?('最近骨：'+acuBoneZh(p.nearest_bone)+(p.bone_distance_mm!=null?(' · 约 '+p.bone_distance_mm+' mm'):'')):'')
+    };
+  });
+  const byCode={};
+  const nameToCode={};
+  list.forEach(function(p){ byCode[p.code]=p; });
+  Object.keys(A.channels).forEach(function(c){ nameToCode[A.channels[c].full]=c; });
+  const api={
+    version:'Acu361', acupoints:list, acupointsByCode:byCode, modeledAcupoints:list,
+    channels:A.channels, nameToCode:nameToCode, order:A.order,
+    getAcupoint:function(code){ return byCode[code]||null; },
+    searchAcupoints:function(text){
+      const q=String(text||'').trim().toLowerCase(); if(!q) return [];
+      return list.filter(function(p){
+        return p.name.indexOf(q)>=0||String(p.pinyin||'').toLowerCase().indexOf(q)>=0||
+          String(p.code||'').toLowerCase().indexOf(q)>=0;
+      }).slice(0,30);
+    },
+    getLocatingMethod:function(){ return null; }
+  };
+  window.GuanXue=api;
+  return api;
+}
+
+/* 进入「医 · 穴位」：首次进来才加载数据与 3D */
+function acuEnter(){
+  if(acuView){ try{ acuView.focusSelected(); }catch(e){} return; }
+  closeAcuResult();
+  const load=$('#acuLoad'); if(load) load.hidden=false;
+  if(acuReady){ renderAcuChips(); renderAcuList(); acuMount(); if(acuCurPoint) acuShowPoint(acuCurPoint); return; }
+  const list=$('#acuList');
+  if(list&&!list.children.length) list.innerHTML='<div class="acu-list-empty">穴位数据加载中…</div>';
+  acuLoadBundle().then(function(){
+    if(acuReady){ acuMount(); return; }
+    acuReady=true;
+    renderAcuChips();
+    renderAcuList();
+    acuMount();
+  }).catch(function(e){
+    if(load) load.hidden=true;
+    if(list) list.innerHTML='<div class="acu-list-empty">穴位数据加载失败：'+esc(e.message||'')+'</div>';
+  });
+}
+
+function acuMount(){
+  if(acuView) return;
+  const stage=$('#acuStage');
+  if(!stage||!window.Acu361) return;
+  const host=document.createElement('div');
+  host.style.cssText='position:absolute;inset:0;';
+  stage.appendChild(host);
+  acuView=window.Acu361.mount(host,{
+    onPick:function(code){ acuPickRow(code); }
+  });
+  acuEl=host;
+  window.__acuView=acuView;
+  /* 把上次记住的解剖层状态套回去（首次只有皮肤） */
+  Object.keys(acuLayerState).forEach(function(k){ try{ acuView.setLayer(k, acuLayerState[k]); }catch(e){} });
+  acuApplyFilter();
+  /* 首帧尺寸可能还没稳定，进来后再补一次全身正面，保证默认是完整人体 */
+  setTimeout(function(){ if(acuView){ try{ acuView.setView('front'); }catch(e){} } }, 500);
+  /* 默认选中足三里，并把列表里对应的行点亮 */
+  try{
+    const G=window.GuanXue;
+    const p=acuCurPoint||(G&&G.getAcupoint('ST36'));
+    if(p){ acuView.select(p.code,false); acuShowPoint(p); acuMarkRow(p.code); }
+  }catch(e){}
+  setTimeout(function(){ const l=$('#acuLoad'); if(l) l.hidden=true; }, 900);
+}
+
+/* 离开界面：销毁 3D 场景，释放 WebGL/显存；数据与列表留着，下次进来重新挂 */
+function acuLeave(){
+  if(!acuView) return;
+  try{ acuView.destroy(); }catch(e){}
+  acuView=null;
+  acuEl=null;
+  closeAcuResult();
+  const stage=$('#acuStage');
+  if(stage) stage.innerHTML='<div class="acu-load" id="acuLoad">3D 人体模型加载中…</div>';
+  const info=$('#acuInfo');
+  if(info) info.innerHTML='<span class="acu-info-empty">左侧选经络看那一条线上的穴位 · 点名字跳到身上 · 拖拽旋转 · 滚轮缩放</span>';
+}
+
+function acuApplyFilter(){
+  if(!acuView) return;
+  const G=window.GuanXue||{};
+  const code=(acuChannel&&G.nameToCode)?(G.nameToCode[acuChannel]||''):'';
+  try{ acuView.setFilter({ channel:code }); }catch(e){}
+}
+
+function renderAcuChips(){
+  const box=$('#acuChips'); if(!box) return;
+  const G=window.GuanXue; if(!G) return;
+  const counts={};
+  G.acupoints.forEach(function(p){ counts[p.meridian]=(counts[p.meridian]||0)+1; });
+  let html='<button class="acu-chip'+(acuChannel===''?' on':'')+'" data-act="acuChannel" data-ch="">全部<span class="n">'+G.acupoints.length+'</span></button>';
+  ACU_CHANNELS.forEach(function(m){
+    const n=counts[m]||0; if(!n) return;
+    html+='<button class="acu-chip'+(acuChannel===m?' on':'')+'" data-act="acuChannel" data-ch="'+esc(m)+'">'+
+      esc(ACU_SHORT[m]||m)+'<span class="n">'+n+'</span></button>';
+  });
+  box.innerHTML=html;
+}
+
+function renderAcuList(){
+  const box=$('#acuList'); if(!box) return;
+  const G=window.GuanXue;
+  if(!G){ box.innerHTML='<div class="acu-list-empty">穴位数据加载中…</div>'; return; }
+  const order={}; ACU_CHANNELS.forEach(function(m,i){ order[m]=i; });
+  let arr=G.acupoints.slice();
+  if(acuChannel) arr=arr.filter(function(p){ return p.meridian===acuChannel; });
+  arr.sort(function(a,b){
+    const da=order[a.meridian]===undefined?99:order[a.meridian];
+    const db=order[b.meridian]===undefined?99:order[b.meridian];
+    if(da!==db) return da-db;
+    return (a.order||0)-(b.order||0);
+  });
+  box.classList.toggle('chan', !!acuChannel);
+  if(!arr.length){ box.innerHTML='<div class="acu-list-empty">这条经络没有收录穴位</div>'; return; }
+  box.innerHTML=arr.map(function(p){
+    const on=acuCurPoint&&acuCurPoint.code===p.code;
+    return '<button class="acu-row'+(on?' on':'')+(p.modeled?'':' nov')+'" data-act="acuRow" data-code="'+esc(p.code)+'" title="'+esc(p.name+' · '+(ACU_SHORT[p.meridian]||p.meridian)+(p.modeled?'':' · 暂无 3D 定位'))+'">'+
+      '<span class="nm">'+esc(p.name)+'</span>'+
+      '<span class="cd">'+esc(p.code)+'</span>'+
+      '<span class="mr">'+esc(ACU_SHORT[p.meridian]||p.meridian)+'</span>'+
+      '<span class="dot'+(p.modeled?'':' no')+'">'+(p.modeled?'●':'○')+'</span>'+
+    '</button>';
+  }).join('');
+  box.scrollTop=0;
+}
+
+function acuMarkRow(code){
+  const box=$('#acuList'); if(!box) return;
+  $$('.acu-row',box).forEach(function(b){ b.classList.toggle('on', b.dataset.code===code); });
+}
+
+function acuSetChannel(ch){
+  acuChannel=ch||'';
+  renderAcuChips();
+  renderAcuList();
+  acuApplyFilter();
+  /* 镜头回到全身：督脉/膀胱经在背面，自动翻到背面看 */
+  const G=window.GuanXue||{};
+  const code=(acuChannel&&G.nameToCode)?(G.nameToCode[acuChannel]||''):'';
+  const back=(code==='BL'||code==='GV');
+  if(acuView){ try{ acuView.setView(back?'back':'front'); }catch(e){} }
+  /* 切到某条经络时，顺手把这条经上的第一个穴位点亮 */
+  if(acuView&&acuChannel){
+    const first=G.acupoints.filter(function(p){ return p.meridian===acuChannel&&p.modeled; }).sort(function(a,b){ return (a.order||0)-(b.order||0); })[0];
+    if(first){ try{ acuView.select(first.code,false); }catch(e){} acuShowPoint(first); acuMarkRow(first.code); }
+  }
+  if(!acuChannel&&acuCurPoint) acuShowPoint(acuCurPoint);
+}
+
+function closeAcuResult(){ const r=$('#acuRes'); if(r){ r.classList.remove('on'); } }
+
+function acuPickRow(code){
+  const G=window.GuanXue; if(!G||!code) return;
+  const p=G.getAcupoint(code); if(!p) return;
+  closeAcuResult();
+  /* 搜到的穴不在当前经络里：把筛选退回到「全部」，免得选中了却看不见 */
+  if(acuChannel&&p.meridian!==acuChannel){ acuChannel=''; renderAcuChips(); renderAcuList(); acuApplyFilter(); }
+  if(p.modeled&&acuView){
+    try{ acuView.select(code,true); }catch(e){}
+    acuShowPoint(p);
+  }else{
+    acuShowPoint(p);
+  }
+  acuMarkRow(code);
+}
+
+function acuShowPoint(pt){
+  if(!pt) return;
+  acuCurPoint=pt;
+  const G=window.GuanXue||{};
+  let loc='';
+  try{
+    const l=G.getLocatingMethod&&G.getLocatingMethod(pt.code);
+    if(l) loc=l.renji||l.locate||'';
+  }catch(e){}
+  const el=$('#acuInfo');
+  if(!el) return;
+  el.innerHTML='<div class="acu-i-head"><b>'+esc(pt.name||'')+'</b>'+
+    '<span class="acu-i-code">'+esc(pt.code||'')+'</span>'+
+    '<span class="acu-i-pin">'+esc(pt.pinyin||'')+'</span>'+
+    (pt.modeled?'':'<span class="acu-i-nov">暂无 3D 定位</span>')+
+    '<span class="acu-i-mer">'+esc(pt.meridian||'')+'</span></div>'+
+    (pt.location?'<div class="acu-i-loc">'+esc(pt.location)+'</div>':'')+
+    (loc?'<div class="acu-i-renji">取穴：'+esc(loc)+'</div>':'');
+}
+
+(function acuBindSearch(){
+  const q=$('#acuQ'), res=$('#acuRes');
+  if(!q||!res) return;
+  const render=function(){
+    const G=window.GuanXue;
+    const text=(q.value||'').trim();
+    if(!G||!text){ res.classList.remove('on'); res.innerHTML=''; return; }
+    let list=[];
+    try{ list=G.searchAcupoints(text,{modeledOnly:false}).slice(0,12); }catch(e){ list=[]; }
+    if(!list.length){ res.innerHTML='<button disabled>没找到，试试穴名、拼音或代码（合谷 / Hegu / LI4）</button>'; res.classList.add('on'); return; }
+    res.innerHTML=list.map(function(p){
+      return '<button data-act="acuRow" data-code="'+esc(p.code)+'"><b>'+esc(p.name)+'</b>'+
+        '<span class="acu-r-code">'+esc(p.code)+'</span>'+
+        '<span class="acu-r-mer">'+esc(p.meridian||'')+'</span></button>';
+    }).join('');
+    res.classList.add('on');
+  };
+  q.addEventListener('input', render);
+  q.addEventListener('focus', render);
+  q.addEventListener('keydown', function(e){
+    if(e.key==='Enter'){
+      const b=res.querySelector('button[data-act="acuRow"]');
+      if(b) b.click();
+    }else if(e.key==='Escape'){
+      e.preventDefault(); e.stopPropagation();
+      res.classList.remove('on'); q.blur();
+    }
+  });
+  document.addEventListener('click', function(e){
+    if(e.target.closest&&e.target.closest('.acu-top')) return;
+    closeAcuResult();
+  });
+})();
+
 /* ===== 返回上一级：手势/返回键先在页面里逐层退，退到底了才交给系统退出 ===== */
 function uiBack(){
   // ① 长按底栏弹出的双球
@@ -12250,6 +12627,9 @@ function uiBack(){
   // ②.6 查找弹窗
   const sPop=$('#srPop');
   if(sPop&&sPop.classList.contains('on')){ srClose(); return true; }
+  // ②.7 右键小浮层
+  const ctx=$('#ctxMenu');
+  if(ctx&&ctx.classList.contains('on')){ closeCtxMenu(); return true; }
   // ③ 底部弹层：记一笔、更多、日期选择
   const sh=$('#sheet');
   if(sh&&sh.classList.contains('on')){ closeSheet(); return true; }
@@ -12268,6 +12648,8 @@ function uiBack(){
   }
   // ⑤ 「只看某一天」的筛选，先退回全部流水
   const cur=S._tab;
+  // ④.6 文件收纳：正待在某个分类文件夹里 → 先退回文件夹网格
+  if(cur==='files'&&filesCat){ filesCat=''; catEditId=null; renderFiles(); return true; }
   const day=(cur==='quick')?memoDay:(cur==='todo')?todoDay:(cur==='notes')?noteDay:(cur==='money')?moneyDay:null;
   if(day){ setCurDay(null); renderCurrent(); setSubtitle(); return true; }
   // ⑤.5 笔记停在某个文件夹里：先退回上一级文件夹，退回顶层再交给下一步
@@ -12277,11 +12659,10 @@ function uiBack(){
     renderNotes();
     return true;
   }
-  // ⑥ 二级列表退回主页面：笔记→速记、已办→待办、出差统计→日历
-  if(cur==='notes'){ switchTab('quick'); return true; }
+  // ⑥ 二级列表退回它来的地方：已办→待办、出差统计→日历
+  // 笔记、记账本身就是左侧菜单的第一层，返回不该把人甩到速记去（到这儿就算退到底了）
   if(cur==='done'){ switchTab('todo'); return true; }
   if(cur==='trip'){ switchTab('calendar'); return true; }
-  if(cur==='money'){ switchTab('quick'); return true; }
   return false;
 }
 window.__onBack=uiBack;
@@ -12292,6 +12673,10 @@ window.__ui={
   padUndo:padUndo,
   openSearch:openSearch,
   srClose:srClose,
+  openPage:openPage, closePage:closePage, openTable:openTable,
+  acuEnter:acuEnter, acuSetChannel:acuSetChannel,
+  openSheetsPage:function(){ closeSheet(); renderSheetList(); openPage('page-sheets'); },
+  openBackupPage:function(){ closeSheet(); renderBackup(); openPage('page-backup'); },
   openFabPick:openFabPick, closeFabPick:closeFabPick,
   srSearch:function(q){ srQ=q||''; const i=$('#srInput'); if(i) i.value=q||''; renderSearch(); return (function(){ const l=$('#srList'); return l?l.querySelectorAll('.sr-row').length:0; })(); },
   srRows:function(){ return [].slice.call(document.querySelectorAll('.sr-row')).map(function(r){ var t=r.querySelector('.sr-t'), s=r.querySelector('.sr-s'); return {kind:r.dataset.kind,id:r.dataset.id,t:t?t.textContent.trim():'',s:s?s.textContent.trim():''}; }); },
@@ -12374,6 +12759,25 @@ if(!NATIVE){
   document.body.appendChild(pb);
 }
 
+
+/* 桌面端（Electron）：Esc / 鼠标侧键「后退」/ Alt+← 都走同一套「返回上一层」，
+ * 这样任何界面都有统一的退路，不必去找右上角那个按钮 */
+if(NATIVE){
+  const backOnce=function(){ try{ return uiBack(); }catch(e){ return false; } };
+  window.addEventListener('keydown',function(e){
+    if(e.defaultPrevented) return;
+    if(e.key==='Escape'){
+      const t=e.target;
+      if(t&&t.closest&&t.closest('#ntLinkPop')) return;   /* 链接面板自己处理 */
+      if(backOnce()) e.preventDefault();
+      return;
+    }
+    if(e.altKey&&(e.key==='ArrowLeft'||e.keyCode===37)){ if(backOnce()) e.preventDefault(); }
+  });
+  window.addEventListener('mouseup',function(e){
+    if(e.button===3){ if(backOnce()) e.preventDefault(); }   /* 鼠标侧键“后退” */
+  });
+}
 
 /* ================= 笔记链接：正文里点一下就跳到另一篇笔记（OneNote 那样） ================= */
 let ntlCaret=null;
@@ -12530,6 +12934,34 @@ function ntlBind(){
   const origOpen=openNoteEditor;
   openNoteEditor=function(id,fid){ origOpen(id,fid); setTimeout(ntlCheck,80); };
 }
+/* 窗口点关闭收进托盘 / 从托盘真退出之前，主进程会发 app:flush —— 先把正在编辑的内容存盘，
+ * 但不动界面（不关闭笔记页、不退出编辑态），回来还能接着写 */
+function flushEditing(){
+  try{
+    if(editingNote){
+      const keepFolder=editingNote.folderId||null;
+      commitNote();
+      editingNote={id:noteLastSavedId, folderId:keepFolder};
+    }
+  }catch(e){}
+  try{
+    if(editingMemo){
+      const m=S.memos.find(function(x){ return x.id===editingMemo.id; });
+      if(m){
+        const txt=($('#memoEditText').value||'').trim();
+        (editingMemo.removed||[]).forEach(delImg);
+        if(txt||editingMemo.images.length||m.audio){
+          m.text=txt; m.images=editingMemo.images.slice(); m.updatedAt=Date.now();
+          const f=fieldFmt.get($('#memoEditText'))||null;
+          m.fmt=f?{b:!!f.b,big:!!f.big,color:f.color||null}:null;
+          save();
+        }
+      }
+    }
+  }catch(e){}
+}
+try{ if(window.__appBridge&&window.__appBridge.onFlush) window.__appBridge.onFlush(flushEditing); }catch(e){}
+
 ntlBind();
 
 })();

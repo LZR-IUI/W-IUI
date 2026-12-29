@@ -134,7 +134,15 @@ contextBridge.exposeInMainWorld('__appBridge', {
   setAutoFit: (on) => ipcRenderer.invoke('win:set-autofit', !!on),
   refit: () => ipcRenderer.invoke('win:refit'),
   /* 手动定界面缩放百分比：数字=锁定，null=回到自动 */
-  setZoom: (v) => ipcRenderer.invoke('win:set-zoom', typeof v === 'number' ? v : null)
+  setZoom: (v) => ipcRenderer.invoke('win:set-zoom', typeof v === 'number' ? v : null),
+  /* 托盘状态自检（是否已收进托盘、主窗口是否显示） */
+  trayState: () => ipcRenderer.invoke('app:tray-state'),
+  /* 窗口收进托盘 / 退出前，主进程让页面先把正在编辑的内容落盘 */
+  onFlush: (fn) => {
+    ipcRenderer.on('app:flush', () => {
+      try { fn(); } catch (e) {}
+    });
+  }
 });
 
 /**
