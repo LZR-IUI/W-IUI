@@ -1025,6 +1025,8 @@ body.glass .mh-eye{color:rgba(11,21,16,.55);}
 .bkq-i{font-size:11.5px;padding:4px 9px;border-radius:9px;border:1px solid rgba(0,0,0,.07);
   background:rgba(255,255,255,.5);color:var(--ink2);}
 .acct-total{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0 2px;font-size:13px;color:var(--sub);}
+.acct-total.acct-flow-total{margin:2px 0 0;opacity:.9;}
+.acct-total.acct-flow-total .v{font-size:14px;font-weight:500;}
 .acct-total .v{font-size:19px;font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums;}
 .acct-add{display:flex;align-items:center;gap:8px;margin-top:10px;}
 .acct-add .an{flex:1;min-width:0;font-size:12.5px;padding:8px 10px;border-radius:10px;border:1px dashed rgba(0,0,0,.14);background:rgba(255,255,255,.6);}
@@ -3505,12 +3507,19 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
 
     <!-- ===== 视图：记账 ===== -->
     <section class="view" id="view-money">
+      <div class="card chart-card bal-chart" id="balChart">
+        <div class="chart-head"><span class="t">余额曲线</span><span class="h">近 12 个月 · 每月最后一天归档</span></div>
+        <div class="bc-body">
+          <div class="bc-cv"><canvas id="chart"></canvas></div>
+          <div class="arch-list" id="archList"></div>
+        </div>
+      </div>
       <div class="card money-hero" id="moneyHero" data-act="openAcct">
         <div class="mh-label">
           <span class="mh-l"><span>当前余额</span><button class="mh-eye" id="balEye" data-act="toggleBal" aria-label="显示或隐藏余额"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1.9 12s3.7-6.2 10.1-6.2S22.1 12 22.1 12 18.4 18.2 12 18.2 1.9 12 1.9 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3.6 20.4 20.4 3.6"/></svg></button></span>
           <span class="mh-tag" id="archTag">月末自动归档</span>
         </div>
-        <div class="mh-value" id="balanceVal" data-act="balTap" title="点一下可改成自己想显示的字">¥0.00</div>
+        <div class="mh-value" id="balanceVal" data-act="balTap" title="点一下看总余额（余额明细）">¥0.00</div>
         <div class="mh-sub"><span id="sumIn">收入 ¥0</span><span id="sumOut">支出 ¥0</span></div>
 
       </div>
@@ -3604,7 +3613,6 @@ body.dark #page-backup .tool{background-color:rgba(255,255,255,.09);}
         <span class="c" id="filesCount"></span>
         <button class="files-add" data-act="filesAdd" hidden>＋ 添加文件</button>
       </div>
-      <div class="files-hint" id="filesHint">只登记路径，不复制、不转存文件，也不读文件内容；先进文件夹，再在里面添加文件。</div>
       <!-- 应用栏：系统里应用的快捷方式，点一下直接启动；只存本机，不参与同步 -->
       <div class="files-sec" id="filesAppsSec">
         <div class="sec-head files-sub">
@@ -6890,6 +6898,8 @@ function totalBalance(){
 /* ================= 渠道：微信 / 支付宝 / 银行卡 / 手动 ================= */
 const CHS=[
   {k:'all',   n:'全部',   c:''},
+  {k:'wechat',n:'微信',   c:'ch-wechat'},
+  {k:'alipay',n:'支付宝', c:'ch-alipay'},
   {k:'bank',  n:'银行卡', c:'ch-bank'},
   {k:'manual',n:'手动',   c:'ch-manual'}
 ];
@@ -6898,8 +6908,10 @@ let moneyMore=false;      // 首页只露最近 10 笔，其余进「流水详�
 const LIST_PAGE=10;
 function chOf(e){
   const _k=(e&&e.ch)||'';
-  if(_k==='bank'||_k==='manual') return _k;
+  if(_k==='wechat'||_k==='alipay'||_k==='bank'||_k==='manual') return _k;
   const n=(e&&e.note)||'';
+  if(/微信/.test(n)) return 'wechat';
+  if(/支付宝/.test(n)) return 'alipay';
   if(/银行卡|信用卡|储蓄卡|借记卡|银行|\([0-9]{4}\)/.test(n)) return 'bank';
   return 'manual';
 }
@@ -6919,7 +6931,7 @@ function r2(x){ return Math.round((Number(x)||0)*100)/100; }
 function flowSum(ch){
   let s=0;
   (S.finance||[]).forEach(function(e){
-    if((e.ch||'')!==ch) return;
+    if(chOf(e)!==ch) return;
     s+=(e.type==='in'?1:-1)*(Number(e.amount)||0);
   });
   return r2(s);
@@ -6938,7 +6950,7 @@ function matchCardName(n,card){
 function cardFlow(card){
   let s=0;
   (S.finance||[]).forEach(function(e){
-    if((e.ch||'')!=='bank') return;
+    if(chOf(e)!=='bank') return;
     const n=bankCardOf(e);
     if(!n||n==='银行卡') return;
     if(!matchCardName(n,card)) return;
@@ -7020,8 +7032,13 @@ function acctTotal(){
   a.cards.forEach(function(c){ if(c.set) s+=cardCur(c); });
   return r2(s);
 }
+/* 钱包（微信 / 支付宝）按各自渠道的流水净额累计，跟银行卡账户一起构成余额明细的合计 */
+function walletSum(k){ return flowSum(k); }
+function acctGrand(){
+  return r2(acctTotal()+walletSum('wechat')+walletSum('alipay'));
+}
 function heroBalance(){
-  return S.acctOn ? acctTotal() : totalBalance();
+  return S.acctOn ? acctGrand() : totalBalance();
 }
 function numOf(s){
   const v=parseFloat(String(s==null?'':s).replace(/[^\d.\-]/g,''));
@@ -7080,9 +7097,18 @@ function acctCardEdit(c,val){
 }
 /* 往来款快捷账户：借出（别人欠我）/ 借入（我欠别人）/ 报销（待报） */
 const EXTRA_ACCTS=['借出','借入','报销'];
+/* 微信 / 支付宝两只钱包：固定两项，数值＝对应渠道的流水净额 */
+function walletRowView(k){
+  const name=k==='wechat'?'微信':'支付宝';
+  const ic=k==='wechat'?'微':'支';
+  return `<div class="acct-row acct-wallet">
+    <span class="al"><span class="ac-ic ${k}">${ic}</span><span class="ac-nm">${name}</span><span class="sub">${name}渠道流水累计</span></span>
+    <span class="acct-val">${money0(walletSum(k))}</span>
+  </div>`;
+}
 function renderAcctSheet(){
   const a=acctS();
-  let rows='';
+  let rows=walletRowView('wechat')+walletRowView('alipay');
   if(acctEditMode){
     a.cards.forEach(function(c){
       rows+=acctCardEdit(c,cardCur(c));
@@ -7105,11 +7131,15 @@ function renderAcctSheet(){
         <button class="btn-ghost" data-act="acctCancel">取消</button>
         <button class="btn-solid" data-act="acctSave">保存</button>
       </div>`
-    : `<div class="sheet-actions"><button class="btn-solid" data-act="acctEdit">更改</button></div>`;
+    : `<div class="sheet-actions">
+        <button class="btn-ghost" data-act="balRename">遮罩文字</button>
+        <button class="btn-solid" data-act="acctEdit">更改</button>
+      </div>`;
   openSheet(`<div class="sheet-title"><span>余额明细</span><button class="x" data-act="closeSheet">✕</button></div>
     ${rows}
     ${addBlock}
     <div class="acct-total"><span>合计</span><span class="v" id="acTot">${money0(acctSheetTotal())}</span></div>
+    <div class="acct-total acct-flow-total"><span>流水累计</span><span class="v">${money0(totalBalance())}</span></div>
     ${actions}`,'acct');
   placeFontTool();
   if(acctEditMode){
@@ -7119,17 +7149,18 @@ function renderAcctSheet(){
   }
 }
 function acctSheetTotal(){
-  if(!acctEditMode) return acctTotal();
+  const w=walletSum('wechat')+walletSum('alipay');
+  if(!acctEditMode) return r2(acctTotal()+w);
   const ins=$$('#sheetBody .acct-row .ai');
-  if(!ins.length) return acctTotal();
-  let s=0;
+  if(!ins.length) return r2(acctTotal()+w);
+  let s=w;
   $$('#sheetBody .acct-row .ai').forEach(function(inp){
     if(inp.closest('.acct-row').classList.contains('gone')) return;
     s+=numOf(inp.value);
   });
   const nn=$('#acNewName'), nv=$('#acNewVal');
   if(nn&&nv&&nn.value.trim()) s+=numOf(nv.value);
-  return s;
+  return r2(s);
 }
 function calcAcctSheet(){
   const el=$('#acTot');
@@ -7266,13 +7297,14 @@ function applyBalMask(){
   }
   const eye=$('#balEye'); if(eye) eye.classList.toggle('off', hide);
 }
-/** 点这行字：遮着的时候改字，露着的时候照旧弹账户明细 */
+/** 点余额数字：直接看总余额（账户明细）；改遮罩字放进了明细页里 */
 function balTap(){
-  if(Date.now()-heroLongAt<700) return;
-  if(S.balHide===false){ openAcct(); return; }
+  openAcct();
+}
+function balRename(){
   openInputSheet('这里想显示什么字', balMaskText(), function(t){
     S.balText = (t||'').trim();
-    save(); applyBalMask();
+    save(); applyBalMask(); openAcct();
   }, '留空就是「日进斗金」');
 }
 function toggleBal(){
@@ -7442,36 +7474,14 @@ function flowJump(){
   resetPhoneScroll();
 }
 
-/* ---------- 长按当前余额：从数字长出余额曲线 ---------- */
-function openChartSheet(){
-  const keys=Object.keys(S.snapshots).sort().reverse().slice(0,4);
-  const arch=keys.length
-    ? keys.map(function(k){ const s=S.snapshots[k]; return `<div class="arch-row"><span>${k.slice(0,4)}年${+k.slice(5)}月 · 月末归档</span><span class="amt">${money(s.amount)}</span></div>`; }).join('')
-    : `<div class="arch-row"><span>暂无归档记录</span></div>`;
-  const sh=$('#sheet');
-  if(sh){ sh.style.transition='none'; sh.style.transform=''; }
-  openSheet(`<div class="sheet-title"><span>余额曲线</span><button class="x" data-act="closeSheet">✕</button></div>
-    <div class="chart-card" style="padding:0;background:none;border:0;box-shadow:none">
-      <div class="chart-head"><span class="t">近 12 个月余额</span><span class="h">每月最后一天归档</span></div>
-      <canvas id="chart"></canvas>
-      <div class="arch-list" id="archList">${arch}</div>
-    </div>`,'acct');
-  requestAnimationFrame(function(){
-    playAcctGrow();
-    drawChart();
-    setTimeout(function(){
-      if(sh){
-        sh.style.transition='';
-        try{ sh.getAnimations().forEach(function(a){ a.cancel(); }); }catch(e){}
-        sh.style.transform='';
-      }
-    },520);
-  });
-}
+/* ---------- 余额曲线：常驻在「当前余额」卡片上方 ---------- */
 function drawChart(){
   const cv=$('#chart'); if(!cv) return;
   const wrap=cv.parentElement;
-  const W=Math.max(200,wrap.clientWidth-24), H=200;
+  const cw=wrap.clientWidth;
+  if(cw<60) return;                       // 视图还没显示出来，等切页/缩放时再画
+  const W=Math.max(240,cw-2);
+  const H=Math.max(140,Math.min(190,Math.round(W*0.20)));
   const dpr=Math.min(2,window.devicePixelRatio||1);
   cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px';
   const ctx=cv.getContext('2d');
@@ -10096,6 +10106,11 @@ function openMore(){
       ${natBlock}
       <div class="set-group">
         <div class="set-gt">应用</div>
+        <button class="set-row" data-act="autoStart">
+          <span class="set-ic">⏻</span><span class="set-lb">开机自动启动</span>
+          <span class="set-sub" id="autoStartSub">读取中…</span>
+          <span class="set-sw" id="autoStartSw" aria-hidden="true"><i></i></span>
+        </button>
         <button class="set-row" data-act="deskUpdate">
           <span class="set-ic">↑</span><span class="set-lb">检查更新</span>
           <span class="set-sub">${updHint()}</span><span class="set-ar">›</span>
@@ -10111,6 +10126,42 @@ function openMore(){
     </div>
   `);
   const sh=$('#sheet'); if(sh) sh.classList.add('set-sheet');
+  refreshAutoStartRow();
+}
+/* —— 开机自动启动：走主进程 app.setLoginItemSettings（写系统登录项），状态回读后显示 —— */
+function paintAutoStart(on,note){
+  const sw=$('#autoStartSw'), sub=$('#autoStartSub');
+  if(sw) sw.classList.toggle('on', !!on);
+  if(sub) sub.textContent = note || (on?'已开启':'已关闭');
+}
+async function refreshAutoStartRow(){
+  const b=window.__appBridge;
+  if(!b||typeof b.autoStart!=='function'){ paintAutoStart(false,'仅桌面端可用'); return; }
+  try{
+    const r=await b.autoStart();
+    if(r&&r.ok) paintAutoStart(!!r.openAtLogin);
+    else paintAutoStart(false,'读取失败');
+  }catch(e){ paintAutoStart(false,'读取失败'); }
+}
+async function toggleAutoStart(){
+  const b=window.__appBridge;
+  if(!b||typeof b.autoStart!=='function'){ toast('桌面端才能设置开机启动'); return; }
+  const sw=$('#autoStartSw');
+  const next=!(sw&&sw.classList.contains('on'));
+  paintAutoStart(next,'设置中…');
+  try{
+    const r=await b.autoStart(next);
+    if(r&&r.ok){
+      paintAutoStart(!!r.openAtLogin);
+      toast(r.openAtLogin?'已设为开机自动启动':'已关闭开机自动启动');
+    }else{
+      paintAutoStart(!next,'设置失败');
+      toast('设置失败：'+((r&&r.err)||'未知错误'));
+    }
+  }catch(e){
+    paintAutoStart(!next,'设置失败');
+    toast('设置失败');
+  }
 }
 
 /* ================= 随手记一笔弹窗（由按钮扩散） ================= */
@@ -10484,7 +10535,10 @@ document.addEventListener('click',function(e){
     case 'openFlowDetail': openFlowDetail(); break;
     case 'fdToggle': fdToggle(k); break;
     case 'flowJump': flowJump(); break;
-    case 'openAcct': if(Date.now()-heroLongAt<700) break; openAcct(); break;
+    case 'openAcct': openAcct(); break;
+    case 'balTap': balTap(); break;
+    case 'toggleBal': toggleBal(); break;
+    case 'balRename': balRename(); break;
     case 'tripCell': tripCell(k); break;
     case 'tripStartSel': tripStartSel(); break;
     case 'tripCancelSel': setTripMode(false); break;
@@ -10615,6 +10669,7 @@ document.addEventListener('click',function(e){
     case 'fileSetCat': closeCtxMenu(); fileSetCat(el.dataset.id, el.dataset.gid||''); break;
     /* 应用栏：系统应用快捷方式 */
     case 'appsAdd': appsAddTo=el.dataset.gid||''; appsPicker(); break;
+    case 'appsPickFile': appsPickFromDisk(); break;
     case 'appsBack': appEditId=null; renderApps(); break;
     case 'appGroupAdd': appGroupAdd(); break;
     case 'appGroupToggle': {
@@ -10645,6 +10700,7 @@ document.addEventListener('click',function(e){
     case 'lookReset': lookReset(); break;
     case 'nativeUpdate': if(window.AndroidNative) window.AndroidNative.checkUpdate(); break;
     case 'deskUpdate': openUpdSheet(); break;
+    case 'autoStart': toggleAutoStart(); break;
     case 'updCheck': updCheck(true); break;
     case 'updDownload': updDownload(); break;
     case 'nativeBattery': if(window.AndroidNative) window.AndroidNative.openBatterySettingsJs(); break;
@@ -10844,23 +10900,8 @@ function bindTabFan(btn,key){ bindLongFan(btn,key); }
 
 
 
-/* 长按「当前余额」：从数字长出余额曲线 */
-let heroLongAt=0, heroTimer=null, heroStart=null;
-(function(){
-  const hero=$('#moneyHero');
-  if(!hero) return;
-  hero.addEventListener('pointerdown',function(e){
-    heroStart={x:e.clientX,y:e.clientY};
-    clearTimeout(heroTimer);
-    heroTimer=setTimeout(function(){ heroLongAt=Date.now(); openChartSheet(); heroTimer=null; },420);
-  },{passive:true});
-  hero.addEventListener('contextmenu',function(e){ e.preventDefault(); });
-})();
-window.addEventListener('pointermove',function(e){
-  if(heroTimer&&heroStart&&Math.hypot(e.clientX-heroStart.x,e.clientY-heroStart.y)>12){ clearTimeout(heroTimer); heroTimer=null; }
-},{capture:true,passive:true});
-window.addEventListener('pointerup',function(){ clearTimeout(heroTimer); heroTimer=null; },true);
-window.addEventListener('pointercancel',function(){ clearTimeout(heroTimer); heroTimer=null; },true);
+/* 余额曲线已常驻在「当前余额」上方，不再需要长按弹出 */
+
 
 /* 长按流水：虚化全场 → 弹「编辑 / 删除」两个球 → 不松手滑到哪个松手就执行哪个 */
 let epTimer=null, epLong=false, epOpen=false, epSel=null, epLastVib=null, epId=null, epStart=null;
@@ -11058,11 +11099,28 @@ function setSubtitle(){
   $('#tbSub').classList.toggle('pickable',pickable);
 }
 
-/* 微信/支付宝两条渠道已下线：历史记录的渠道与「上次用过的渠道」统一归到手动 */
-function migratePayChannels(){
+/* 渠道保留微信 / 支付宝：只把无法识别的旧值归到手动，不再把这两条渠道改写掉 */
+/* 一次：把备注里明明写着微信 / 支付宝、却被早前「渠道下线」迁移归成手动的历史流水改回对应渠道，
+   这样余额明细里的微信 / 支付宝才有数值 */
+function fixWalletTags(){
+  if(S.chTagFix===1) return;
   let ch=false;
-  (S.finance||[]).forEach(function(e){ if(e.ch==='wechat'||e.ch==='alipay'){ e.ch='manual'; ch=true; } });
-  if(S.lastCh==='wechat'||S.lastCh==='alipay'){ S.lastCh='manual'; ch=true; }
+  (S.finance||[]).forEach(function(e){
+    if((e.ch||'manual')!=='manual') return;
+    const n=e.note||'';
+    if(/微信/.test(n)){ e.ch='wechat'; ch=true; }
+    else if(/支付宝/.test(n)){ e.ch='alipay'; ch=true; }
+  });
+  S.chTagFix=1;
+  save();
+  return ch;
+}
+
+function migratePayChannels(){
+  const ok=['wechat','alipay','bank','manual'];
+  let ch=false;
+  (S.finance||[]).forEach(function(e){ if(e.ch&&ok.indexOf(e.ch)<0){ e.ch='manual'; ch=true; } });
+  if(S.lastCh&&ok.indexOf(S.lastCh)<0){ S.lastCh='manual'; ch=true; }
   if(ch) save();
 }
 /* ================= 文件收纳（桌面本地快捷方式） =================
@@ -11339,6 +11397,11 @@ function appsPicker(){
         <input id="appPickQ" class="app-pick-q" placeholder="搜索电脑里的应用：输入名称筛选，点一行加进应用栏" autocomplete="off" spellcheck="false">
         <button class="app-pick-re" data-act="appsRescan">重新扫描</button>
       </div>
+      <button class="app-pick-manual" data-act="appsPickFile" title="开始菜单里搜不到时，自己到磁盘上选程序">
+        <span class="apm-plus">＋</span>
+        <span class="apm-t">从电脑里选程序添加</span>
+        <span class="apm-s">自己挑 exe / 快捷方式，不复制文件</span>
+      </button>
       <div class="app-pick-list" id="appPickList"><div class="app-pick-tip">正在搜索电脑里的应用…</div></div>
     </div>`);
   const q=$('#appPickQ');
@@ -11381,6 +11444,32 @@ function refreshAppIcons(){
     if(ch){ saveApps(); renderApps(); }
     try{ localStorage.setItem(APP_ICFIX_KEY,'1'); }catch(e){}
   }).catch(function(){});
+}
+/* 开始菜单里搜不到的应用：自己到磁盘上挑 exe / 快捷方式，只登记路径 */
+function appsPickFromDisk(){
+  const br=window.__filesBridge;
+  if(!br||typeof br.pickApp!=='function'){ toast('桌面端才能自己选程序'); return; }
+  br.pickApp().then(function(r){
+    if(!r||!r.ok){ if(r&&r.err) toast('选择失败：'+r.err); return; }
+    if(r.canceled) return;
+    const a=r.app||{};
+    if(!a.lnk||!a.name){ toast('没有取到程序路径'); return; }
+    if(appByKey(a.lnk)){
+      toast('这个程序已经在应用栏里了');
+      return;
+    }
+    const agid=(appsAddTo&&agById(appsAddTo))?appsAddTo:'';
+    APPS.push({
+      id:'ap_'+uid(), name:a.name, lnk:a.lnk, appId:'',
+      target:a.target||'', icon:a.icon||'', addedAt:Date.now(), agid:agid
+    });
+    saveApps();
+    const ag=agid?agById(agid):null;
+    if(ag&&appsOpen.indexOf(ag.id)<0) appsOpen.push(ag.id);
+    renderApps();
+    paintAppPick(($('#appPickQ')||{}).value||'');
+    toast(ag?('已加入「'+ag.name+'」：'+a.name):('已加入应用栏：'+a.name));
+  }).catch(function(e){ toast('选择失败：'+((e&&e.message)||e)); });
 }
 function paintAppPick(qRaw){
   const list=$('#appPickList'); if(!list) return;
@@ -11588,7 +11677,7 @@ function renderFiles(){
   const catName=inside?(filesCat==='none'?'未分类':((fgroupById(filesCat)||{}).name||'')):'';
   const addBtn=document.querySelector('.files-add');
   const backBtn=document.querySelector('.files-back');
-  const titleEl=$('#filesTitle'), hint=$('#filesHint');
+  const titleEl=$('#filesTitle');
   if(addBtn) addBtn.hidden=!inside;
   if(backBtn) backBtn.hidden=!inside;
   /* 进到文件夹里就把「应用」「文件夹」这两块收起来，只留当前文件夹的内容 */
@@ -11600,9 +11689,6 @@ function renderFiles(){
   /* 首页大标题已经是「文件收纳」，这里就不重复显示；文件夹内显示当前文件夹名 */
   if(titleEl){ titleEl.hidden=!inside; titleEl.textContent=inside?catName:''; }
   if(cnt) cnt.style.marginLeft=inside?'':'auto';
-  if(hint) hint.textContent=inside
-    ? '只登记路径，不复制、不转存文件；在这里添加的文件自动归入「'+catName+'」。'
-    : '只登记路径，不复制、不转存文件，也不读文件内容；先进文件夹，再在里面添加文件。';
   /* 首页：只有文件夹网格，不铺文件 */
   if(!inside){
     grid.style.display='';
@@ -11817,6 +11903,7 @@ let sideFoldPref=false, sideFoldRegime=null;
   loadAppGroups();
   refreshAppIcons();
   migratePayChannels();
+  fixWalletTags();
   loadSync();
   bindSearchInput();
   setSubtitle();
@@ -11839,7 +11926,8 @@ let sideFoldPref=false, sideFoldRegime=null;
   })();
   autoArchive();
   renderAll();
-  switchTab(S._tab&&TITLES[S._tab]?S._tab:'quick');
+  /* 启动落在「文件收纳」：整理完应用/文件后关掉，下次打开还是这一页 */
+  switchTab('files');
 
   /* ===== 桌面端：后台静默双向同步 =====
      手机端改完的内容，桌面端不用手动点「同步」也能拉下来：

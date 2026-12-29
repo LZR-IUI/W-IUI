@@ -103,8 +103,18 @@ contextBridge.exposeInMainWorld('__filesBridge', {
   reveal: (p) => ipcRenderer.invoke('files:reveal', p),
   /* 搜索本机应用：只读开始菜单/桌面快捷方式，返回名字、路径与图标 */
   apps: () => ipcRenderer.invoke('files:apps'),
+  /* 自己选一个程序/快捷方式加进应用栏（开始菜单搜不到时用） */
+  pickApp: () => ipcRenderer.invoke('files:pick-app'),
   /* 启动应用：经典应用给 lnk，商店应用给 appId */
   openApp: (entry) => ipcRenderer.invoke('files:open-app', entry)
+});
+
+/**
+ * 桌面应用级设置：开机自动启动（读状态 / 开关），
+ * 不带参数时只回读当前系统登录项状态。
+ */
+contextBridge.exposeInMainWorld('__appBridge', {
+  autoStart: (enable) => ipcRenderer.invoke('app:autostart', typeof enable === 'boolean' ? enable : undefined)
 });
 
 /**

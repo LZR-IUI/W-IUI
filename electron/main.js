@@ -22,6 +22,8 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 640,
     backgroundColor: '#ffffff',
+    /* 圆角图标：窗口/任务栏图标统一用 build\icon.png（四角透明圆角） */
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     show: false,
     /* 无原生菜单栏；标题栏并入页面（纯白一体化），右上保留系统最小化/最大化/关闭 */
     autoHideMenuBar: true,
@@ -184,6 +186,8 @@ async function statOne(p) {
   }
 }
 
+/* 上次挑程序所在的文件夹：下次打开对话框直接停在这里 */
+let lastPickAppDir = '';
 function registerFilesIpc() {
   // 选文件：返回路径 + 体积/时间（只读元数据，不读文件内容）
   ipcMain.handle('files:pick', async () => {
@@ -257,6 +261,57 @@ function registerFilesIpc() {
       return { ok: false, err: (e && e.message) || String(e), apps: [] };
     }
   });
+
+  /* 自己到磁盘上挑一个程序（开始菜单里搜不到的应用就走这里）：
+     只读路径与图标，不运行程序；.exe 直接登记，.lnk 顺带解析出目标 exe */
+  ipcMain.handle('files:pick-app', async () => {
+    try {
+      const opt = {
+        title: '选择要添加的程序',
+        buttonLabel: '添加到应用栏',
+        defaultPath: lastPickAppDir || app.getPath('desktop'),
+        properties: ['openFile'],
+        filters: [
+          { name: '程序与快捷方式', extensions: ['exe', 'lnk', 'url', 'bat', 'cmd', 'msc', 'appref-ms', 'com'] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      };
+      const r = mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, opt)
+        : await dialog.showOpenDialog(opt);
+      if (!r || r.canceled || !r.filePaths || !r.filePaths.length) return { ok: true, canceled: true };
+      const p = r.filePaths[0];
+      try { lastPickAppDir = path.dirname(p); } catch (e) { /* 忽略 */ }
+      let target = '';
+      if (/\.lnk$/i.test(p)) {
+        try { target = (shell.readShortcutLink(p) || {}).target || ''; } catch (e) { target = ''; }
+      } else if (/\.exe$/i.test(p)) {
+        target = p;
+      }
+      let icon = '';
+      try {
+        const m = await extractIcons([target || p]);
+        icon = m['0'] || '';
+      } catch (e) { icon = ''; }
+      if (!icon) {
+        try {
+          const img = await app.getFileIcon(p, { size: 'large' });
+          if (img && !img.isEmpty()) icon = img.toDataURL();
+        } catch (e) { icon = ''; }
+      }
+      return {
+        ok: true,
+        app: {
+          name: cleanAppName(path.basename(p)),
+          lnk: p,
+          target,
+          icon
+        }
+      };
+    } catch (e) {
+      return { ok: false, err: (e && e.message) || String(e) };
+    }
+  });
 }
 
 /* ---------------- 应用快捷方式扫描（只读，不执行） ---------------- */
@@ -290,7 +345,7 @@ async function walkLinks(dir, out, depth) {
 
 function cleanAppName(n) {
   return String(n || '')
-    .replace(/\.(lnk|url)$/i, '')
+    .replace(/\.(lnk|url|exe|com|bat|cmd|msc|appref-ms)$/i, '')
     .replace(/\s*[-—]\s*快捷方式\s*$/, '')
     .replace(/\s*-\s*Shortcut\s*$/i, '')
     .trim();
@@ -762,6 +817,26 @@ function registerUpdateIpc() {
   });
 }
 
+/* 开机自动启动：Windows 写 HKCU 登录项（openAtLogin），页面只负责读状态与开关 */
+function registerAppIpc() {
+  ipcMain.handle('app:autostart', (_e, enable) => {
+    if (typeof enable === 'boolean') {
+      try {
+        app.setLoginItemSettings({
+          openAtLogin: enable,
+          path: process.execPath,
+          args: []
+        });
+      } catch (e) {
+        return { ok: false, err: (e && e.message) || String(e) };
+      }
+    }
+    let openAtLogin = false;
+    try { openAtLogin = !!app.getLoginItemSettings().openAtLogin; } catch (e) {}
+    return { ok: true, openAtLogin };
+  });
+}
+
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -776,6 +851,7 @@ app.whenReady().then(() => {
   registerIpc();
   registerFilesIpc();
   registerUpdateIpc();
+  registerAppIpc();
   createWindow();
 
   app.on('activate', () => {
