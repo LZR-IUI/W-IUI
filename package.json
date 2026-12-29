@@ -1,7 +1,7 @@
 {
   "name": "w-iui-desktop",
   "productName": "W-IUI",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "随手记 Windows 桌面端（Electron 移植，业务页面复用手机端单文件 SPA）",
   "main": "electron/main.js",
   "author": "IUI",

@@ -1,6 +1,8 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
+const electronApi = require('electron');
+const webUtils = electronApi.webUtils || null;
 
 /**
  * WebDAV 结果回调：页面在隔离的主世界里定义 window.__davDone，
@@ -99,6 +101,18 @@ contextBridge.exposeInMainWorld('AndroidNative', AndroidNative);
 contextBridge.exposeInMainWorld('__filesBridge', {
   pick: () => ipcRenderer.invoke('files:pick'),
   stat: (paths) => ipcRenderer.invoke('files:stat', paths),
+  /* 拖拽进来的路径：新版走 webUtils，老版回退 File.path */
+  pathOf: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function') {
+        const p = webUtils.getPathForFile(file);
+        if (p) return p;
+      }
+    } catch (e) {}
+    try { return (file && file.path) || ''; } catch (e) { return ''; }
+  },
+  /* 拖进来的文件只看元数据（是否存在/体积/时间/是不是文件夹） */
+  dropStat: (paths) => ipcRenderer.invoke('files:drop-stat', paths),
   open: (p) => ipcRenderer.invoke('files:open', p),
   reveal: (p) => ipcRenderer.invoke('files:reveal', p),
   /* 搜索本机应用：只读开始菜单/桌面快捷方式，返回名字、路径与图标 */
@@ -114,7 +128,11 @@ contextBridge.exposeInMainWorld('__filesBridge', {
  * 不带参数时只回读当前系统登录项状态。
  */
 contextBridge.exposeInMainWorld('__appBridge', {
-  autoStart: (enable) => ipcRenderer.invoke('app:autostart', typeof enable === 'boolean' ? enable : undefined)
+  autoStart: (enable) => ipcRenderer.invoke('app:autostart', typeof enable === 'boolean' ? enable : undefined),
+  /* 分辨率自适应：读当前状态 / 开关 / 手动重新适配一次 */
+  fitInfo: () => ipcRenderer.invoke('win:fit-info'),
+  setAutoFit: (on) => ipcRenderer.invoke('win:set-autofit', !!on),
+  refit: () => ipcRenderer.invoke('win:refit')
 });
 
 /**

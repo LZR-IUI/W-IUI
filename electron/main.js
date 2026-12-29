@@ -16,9 +16,21 @@ let mainWindow = null;
 
 function createWindow() {
   const WIN_BAR_H = 34;
+  /* 分辨率自适应：按当前屏幕可用区域决定初始窗口，记住用户上次调过且仍放得下的尺寸 */
+  const prefs = readWinPrefs();
+  const dsp = screen.getPrimaryDisplay();
+  const rec = fitBoundsFor(dsp);
+  const startB = prefs.autoFit
+    ? (boundsFitDisplay(prefs.bounds, dsp) ? prefs.bounds : rec)
+    : {
+        width: Math.min(1280, dsp.workAreaSize.width),
+        height: Math.min(900, dsp.workAreaSize.height)
+      };
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 900,
+    x: startB.x,
+    y: startB.y,
+    width: startB.width,
+    height: startB.height,
     minWidth: 1024,
     minHeight: 640,
     backgroundColor: '#ffffff',
@@ -62,6 +74,26 @@ function createWindow() {
   }
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  /* 界面缩放：加载完成后再落一次（导航会重置 zoom），并在用户改过窗口尺寸时记住 */
+  const z0 = prefs.autoFit ? fitZoomFor(dsp) : 1;
+  mainWindow.webContents.on('did-finish-load', () => {
+    try { mainWindow.webContents.setZoomFactor(z0); } catch (e) {}
+  });
+
+  let saveTimer = 0;
+  const rememberBounds = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMaximized() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+        writeWinPrefs({ bounds: mainWindow.getBounds() });
+      } catch (e) {}
+    }, 700);
+  };
+  mainWindow.on('resize', rememberBounds);
+  mainWindow.on('move', rememberBounds);
 
   mainWindow.once('ready-to-show', revealWindow);
   /* 兜底：个别环境下无边框窗口的 ready-to-show 不稳定，超时仍未显示就直接显示 */
@@ -218,6 +250,28 @@ function registerFilesIpc() {
     const list = Array.isArray(paths) ? paths.slice(0, 2000) : [];
     const out = [];
     for (const p of list) out.push(await statOne(p));
+    return out;
+  });
+
+  /* 从资源管理器拖进来的文件：只读元数据，顺手区分文件/文件夹 */
+  ipcMain.handle('files:drop-stat', async (_e, paths) => {
+    const list = Array.isArray(paths) ? paths.slice(0, 500) : [];
+    const out = [];
+    for (const p of list) {
+      try {
+        const st = await fs.promises.stat(p);
+        out.push({
+          path: p,
+          name: path.basename(p),
+          size: st.size,
+          mtime: st.mtimeMs,
+          ok: st.isFile(),
+          isDir: st.isDirectory()
+        });
+      } catch (e) {
+        out.push({ path: p, ok: false, isDir: false });
+      }
+    }
     return out;
   });
 
@@ -818,6 +872,135 @@ function registerUpdateIpc() {
 }
 
 /* 开机自动启动：Windows 写 HKCU 登录项（openAtLogin），页面只负责读状态与开关 */
+/* ---------------- 分辨率自适应：窗口尺寸与界面缩放跟着系统分辨率 / DPI 走 ---------------- */
+function winPrefsFile() {
+  try { return path.join(app.getPath('userData'), 'win-prefs.json'); } catch (e) { return ''; }
+}
+function readWinPrefs() {
+  const def = { autoFit: true, bounds: null };
+  try {
+    const f = winPrefsFile();
+    if (!f) return def;
+    const o = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (!o || typeof o !== 'object') return def;
+    return {
+      autoFit: typeof o.autoFit === 'boolean' ? o.autoFit : def.autoFit,
+      bounds: o.bounds && typeof o.bounds === 'object' ? o.bounds : null
+    };
+  } catch (e) { return def; }
+}
+function writeWinPrefs(patch) {
+  try {
+    const f = winPrefsFile();
+    if (!f) return;
+    const next = Object.assign(readWinPrefs(), patch || {});
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(next, null, 2), 'utf8');
+  } catch (e) {}
+}
+
+/* 推荐窗口尺寸：占可用区域 86%，用上下限兜住，小屏不会超出、大屏不会空 */
+function fitBoundsFor(display) {
+  const d = display || screen.getPrimaryDisplay();
+  const a = d.workArea;
+  const w = Math.max(1024, Math.min(1680, Math.round(a.width * 0.86)));
+  const h = Math.max(640, Math.min(1050, Math.round(a.height * 0.86)));
+  return {
+    x: Math.round(a.x + (a.width - w) / 2),
+    y: Math.round(a.y + (a.height - h) / 2),
+    width: w,
+    height: h
+  };
+}
+/* 界面缩放：小屏收缩一档、4K 100% 这种极小 DIP 放大一档，常规屏保持 100%
+ * （页面本身已用 clamp() 随宽度放大，这里只做上限很窄的兜底，避免字被放大两遍） */
+function fitZoomFor(display) {
+  const d = display || screen.getPrimaryDisplay();
+  const a = d.workAreaSize;
+  const k = Math.min(a.width / 1600, a.height / 900);
+  if (k < 0.8) return 0.85;
+  if (k < 0.92) return 0.9;
+  if (k < 0.99) return 0.95;
+  if (k >= 2.1) return 1.1;
+  if (k >= 1.9) return 1.05;
+  return 1;
+}
+function boundsFitDisplay(b, d) {
+  if (!b || typeof b.width !== 'number' || typeof b.height !== 'number') return false;
+  if (b.width < 1024 || b.height < 640) return false;
+  const a = d.workArea;
+  return b.x >= a.x - 24 && b.y >= a.y - 24 &&
+    b.x + b.width <= a.x + a.width + 24 &&
+    b.y + b.height <= a.y + a.height + 24;
+}
+/* 窗口在哪块屏就按哪块屏适配：多显示器各自分辨率/缩放不同 */
+function displayOfWindow() {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) return screen.getDisplayMatching(mainWindow.getBounds());
+  } catch (e) {}
+  return screen.getPrimaryDisplay();
+}
+/* 把「适配结果」真正应用到窗口：窗口尺寸 + 界面缩放 */
+function applyFit() {
+  if (!mainWindow || mainWindow.isDestroyed()) return fitInfo();
+  const prefs = readWinPrefs();
+  const d = displayOfWindow();
+  const rec = fitBoundsFor(d);
+  let b;
+  if (prefs.autoFit) {
+    b = boundsFitDisplay(prefs.bounds, d) ? prefs.bounds : rec;
+  } else {
+    const a = d.workArea;
+    const w = Math.min(1280, a.width);
+    const h = Math.min(900, a.height);
+    b = {
+      x: Math.round(a.x + (a.width - w) / 2),
+      y: Math.round(a.y + (a.height - h) / 2),
+      width: w,
+      height: h
+    };
+  }
+  const z = prefs.autoFit ? fitZoomFor(d) : 1;
+  try {
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    mainWindow.setBounds(b);
+  } catch (e) {}
+  try { mainWindow.webContents.setZoomFactor(z); } catch (e) {}
+  return fitInfo();
+}
+function fitInfo() {
+  const d = displayOfWindow();
+  const a = d.workAreaSize;
+  const prefs = readWinPrefs();
+  let zoom = prefs.autoFit ? fitZoomFor(d) : 1;
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) zoom = mainWindow.webContents.getZoomFactor();
+  } catch (e) {}
+  return {
+    ok: true,
+    autoFit: !!prefs.autoFit,
+    workW: a.width,
+    workH: a.height,
+    pxW: d.size.width,
+    pxH: d.size.height,
+    scale: Math.round((d.scaleFactor || 1) * 100) / 100,
+    zoom: Math.round(zoom * 100) / 100,
+    suggestZoom: Math.round(fitZoomFor(d) * 100) / 100
+  };
+}
+/* 系统分辨率 / 缩放变化时自动重算（多屏插拔也走这里） */
+function watchDisplays() {
+  const reFit = () => {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      applyFit();
+    } catch (e) {}
+  };
+  ['display-metrics-changed', 'display-added', 'display-removed'].forEach((ev) => {
+    try { screen.on(ev, reFit); } catch (e) {}
+  });
+}
+
 function registerAppIpc() {
   ipcMain.handle('app:autostart', (_e, enable) => {
     if (typeof enable === 'boolean') {
@@ -834,6 +1017,21 @@ function registerAppIpc() {
     let openAtLogin = false;
     try { openAtLogin = !!app.getLoginItemSettings().openAtLogin; } catch (e) {}
     return { ok: true, openAtLogin };
+  });
+
+  /* 分辨率自适应：读当前适配状态 */
+  ipcMain.handle('win:fit-info', () => fitInfo());
+  /* 开关：开着按系统分辨率定窗口与字号，关掉固定 1280×900 / 100% */
+  ipcMain.handle('win:set-autofit', (_e, on) => {
+    writeWinPrefs({ autoFit: !!on, bounds: null });
+    applyFit();
+    return fitInfo();
+  });
+  /* 手动重新适配一次（换屏、改缩放后点一下） */
+  ipcMain.handle('win:refit', () => {
+    writeWinPrefs({ bounds: null });
+    applyFit();
+    return fitInfo();
   });
 }
 
@@ -852,6 +1050,7 @@ app.whenReady().then(() => {
   registerFilesIpc();
   registerUpdateIpc();
   registerAppIpc();
+  watchDisplays();
   createWindow();
 
   app.on('activate', () => {
